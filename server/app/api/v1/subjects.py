@@ -1,103 +1,162 @@
+"""Subject management API endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import List
 
 from app.core.database import get_db
+from app.core.security import get_current_active_user
 from app.models.user import User
-from app.models.subject import Subject, SubjectSelection
-from app.schemas.subject import (
-    SubjectResponse,
-    SubjectSelectionCreate,
-    SubjectSelectionResponse,
-    KnowledgePointResponse,
-)
-from app.api.deps import get_current_user
+from app.models.subject import Subject, SubjectSelection, MajorCategory, EnglishType, MathType
+from app.schemas.subject import SubjectResponse, SubjectSelectionResponse, SubjectCreate, SubjectSelectionCreate
+from typing import List
 
-router = APIRouter(prefix="/subjects", tags=["科目"])
+router = APIRouter(prefix="/subjects", tags=["Subjects"])
 
-@router.get("/", response_model=List[SubjectResponse])
+
+@router.get("", response_model=List[SubjectResponse])
 async def list_subjects(
+    category: str = None,
+    skip: int = 0,
+    limit: int = 100,
     db: AsyncSession = Depends(get_db)
 ):
-    """"""获取科目列表"""""""""result = await db.execute(select(Subject).order_by(Subject.code))
-    subjects = result.scalars().all()
-    return [SubjectResponse.model_validate(s) for s in subjects]
+    """List all subjects."""
+    query = select(Subject)
+    if category:
+        query = query.where(Subject.category == category)
+    query = query.offset(skip).limit(limit)
 
-@router.get(""""/{subject_id}", response_model=SubjectResponse)
+    result = await db.execute(query)
+    subjects = result.scalars().all()
+
+    return subjects
+
+
+@router.get("/{subject_id}", response_model=SubjectResponse)
 async def get_subject(
     subject_id: str,
     db: AsyncSession = Depends(get_db)
 ):
-    """"""获取科目详情"""""""""from uuid import UUID
-    result = await db.execute(select(Subject).where(Subject.id == UUID(subject_id)))
+    """Get subject by ID."""
+    result = await db.execute(select(Subject).where(Subject.id == subject_id))
     subject = result.scalar_one_or_none()
-    
+
     if not subject:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=""""科目不存在"""")
-    
-    return SubjectResponse.model_validate(subject)
+            detail="Subject not found"
+        )
 
-@router.post(""""/selection", response_model=SubjectSelectionResponse, status_code=status.HTTP_201_CREATED)
-async def save_subject_selection(
-    selection_create: SubjectSelectionCreate,
-    current_user: User = Depends(get_current_user),
+    return subject
+
+
+@router.post("", response_model=SubjectResponse, status_code=status.HTTP_201_CREATED)
+async def create_subject(
+    subject_data: SubjectCreate,
+    current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """"""保存科目组合选择"""""""""# 检查是否已有选择
-    result = await db.execute(
-        select(SubjectSelection).where(SubjectSelection.user_id == current_user.id)
+    """Create a new subject (admin only in production)."""
+    new_subject = Subject(
+        code=subject_data.code,
+        name=subject_data.name,
+        category=subject_data.category,
+        total_score=subject_data.total_score,
+        duration=subject_data.duration,
+        description=subject_data.description,
+        exam_structure=subject_data.exam_structure
     )
-    existing = result.scalar_one_or_none()
-    
-    if existing:
-        # 更新现有选择
-        existing.politics = selection_create.politics
-        existing.english_type = selection_create.english_type
-        existing.math_type = selection_create.math_type
-        existing.major_category = selection_create.major_category
-        existing.major_code = selection_create.major_code
-        existing.unified_exam_code = selection_create.unified_exam_code
-        existing.self_defined_exam = selection_create.self_defined_exam
-        
-        await db.commit()
-        await db.refresh(existing)
-        return SubjectSelectionResponse.model_validate(existing)
-    
-    # 创建新选择
-    selection = SubjectSelection(
-        user_id=current_user.id,
-        politics=selection_create.politics,
-        english_type=selection_create.english_type,
-        math_type=selection_create.math_type,
-        major_category=selection_create.major_category,
-        major_code=selection_create.major_code,
-        unified_exam_code=selection_create.unified_exam_code,
-        self_defined_exam=selection_create.self_defined_exam,
-    )
-    
-    db.add(selection)
+
+    db.add(new_subject)
     await db.commit()
-    await db.refresh(selection)
-    
-    return SubjectSelectionResponse.model_validate(selection)
+    await db.refresh(new_subject)
 
-@router.get(""""/selection/current", response_model=SubjectSelectionResponse)
-async def get_current_selection(
-    current_user: User = Depends(get_current_user),
+    return new_subject
+
+
+@router.get("/selection/me", response_model=SubjectSelectionResponse)
+async def get_my_subject_selection(
+    current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """"""获取当前用户的科目组合选择"""""""""result = await db.execute(
-        select(SubjectSelection).where(SubjectSelection.user_id == current_user.id)
+    """Get current user's subject selection."""
+    result = await db.execute(
+        select(SubjectSelection).where(SubjectSelection.user_id == str(current_user.id))
     )
     selection = result.scalar_one_or_none()
-    
+
     if not selection:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=""""尚未选择科目组合"
+            detail="Subject selection not found. Please create one first."
         )
-    
-    return SubjectSelectionResponse.model_validate(selection)
+
+    return selection
+
+
+@router.post("/selection", response_model=SubjectSelectionResponse, status_code=status.HTTP_201_CREATED)
+async def create_subject_selection(
+    selection_data: SubjectSelectionCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Create subject selection for current user."""
+    # Check if selection already exists
+    result = await db.execute(
+        select(SubjectSelection).where(SubjectSelection.user_id == str(current_user.id))
+    )
+    existing = result.scalar_one_or_none()
+
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Subject selection already exists. Use PUT to update."
+        )
+
+    new_selection = SubjectSelection(
+        user_id=str(current_user.id),
+        politics=selection_data.politics,
+        english_type=selection_data.english_type,
+        math_type=selection_data.math_type,
+        major_category=selection_data.major_category,
+        major_code=selection_data.major_code,
+        unified_exam_code=selection_data.unified_exam_code,
+        self_defined_exam=selection_data.self_defined_exam
+    )
+
+    db.add(new_selection)
+    await db.commit()
+    await db.refresh(new_selection)
+
+    return new_selection
+
+
+@router.put("/selection", response_model=SubjectSelectionResponse)
+async def update_subject_selection(
+    selection_data: SubjectSelectionCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Update subject selection for current user."""
+    result = await db.execute(
+        select(SubjectSelection).where(SubjectSelection.user_id == str(current_user.id))
+    )
+    selection = result.scalar_one_or_none()
+
+    if not selection:
+        # Create if not exists
+        selection = SubjectSelection(user_id=str(current_user.id))
+        db.add(selection)
+
+    selection.politics = selection_data.politics
+    selection.english_type = selection_data.english_type
+    selection.math_type = selection_data.math_type
+    selection.major_category = selection_data.major_category
+    selection.major_code = selection_data.major_code
+    selection.unified_exam_code = selection_data.unified_exam_code
+    selection.self_defined_exam = selection_data.self_defined_exam
+
+    await db.commit()
+    await db.refresh(selection)
+
+    return selection

@@ -1,4 +1,5 @@
-from sqlalchemy import Column, String, Integer, ForeignKey, Enum as SQLEnum, DateTime, Text, Boolean
+"""Study plan and task models."""
+from sqlalchemy import Column, String, Integer, Float, ForeignKey, DateTime, Text, Enum as SQLEnum
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -7,111 +8,140 @@ import enum
 
 from app.core.database import Base
 
+
 class PlanPhase(str, enum.Enum):
-    """""复习阶段"""""""FOUNDATION ="""foundation"""# 基础阶段30天
-    REINFORCE ="""reinforce"""# 强化阶段40天
-    SPRINT ="""sprint"""# 冲刺阶段20天
+    """Study plan phase enumeration."""
+    PREPARATION = "preparation"
+    BASIC = "basic"
+    INTENSIVE = "intensive"
+    ADVANCED = "advanced"
+    MOCK_EXAM = "mock_exam"
+    REVIEW = "review"
 
-class TaskType(str, enum.Enum):"""""""任务类型"""""""REVIEW ="""review"""# 知识点复习
-    PRACTICE ="""practice"""# 习题练习
-    ERROR_REVIEW ="""error_review"""# 错题回顾
-    MOCK_TEST ="""mock_test"""# 模拟测试
 
-class TaskStatus(str, enum.Enum):"""""""任务状态"""""""PENDING ="""pending"""# 待完成
-    IN_PROGRESS ="""in_progress"""# 进行中
-    COMPLETED ="""completed"""# 已完成
-    SKIPPED ="""skipped"""# 已跳过
+class TaskType(str, enum.Enum):
+    """Task type enumeration."""
+    VIDEO = "video"
+    READING = "reading"
+    PRACTICE = "practice"
+    REVIEW = "review"
+    EXAM = "exam"
+    SUMMARY = "summary"
 
-class StudyPlan(Base):"""""""学习计划模型"""""""__tablename__ ="""study_plans"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("""users.id", ondelete="CASCADE"), nullable=False, index=True)
-    
-    # 阶段信息
-    phase = Column(SQLEnum(PlanPhase), default=PlanPhase.FOUNDATION, nullable=False)
-    total_days = Column(Integer, default=30)
-    
-    # 薄弱点分析结果
-    weak_points = Column(JSONB, default=list)  # [{"kp_id": "uuid", "accuracy": 0.45, "priority_score": 8.5}]
-    
-    # 计划配置
-    daily_study_hours = Column(Integer, default=3)  # 每日学习时长小时
-    target_score = Column(Integer, default=120)  # 目标分数
-    
-    # 进度
-    completed_days = Column(Integer, default=0)
-    total_tasks = Column(Integer, default=0)
+
+class TaskStatus(str, enum.Enum):
+    """Task status enumeration."""
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    SKIPPED = "skipped"
+
+
+class StudyPlan(Base):
+    """Study plan model."""
+    __tablename__ = "study_plans"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    # Plan info
+    name = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    phase = Column(SQLEnum(PlanPhase), default=PlanPhase.BASIC, nullable=False)
+
+    # Configuration
+    target_date = Column(DateTime, nullable=True)
+    daily_hours = Column(Float, default=4.0)
+    subject_focus = Column(JSONB, default=dict)  # {"subject_id": weight}
+
+    # Progress
+    progress = Column(Integer, default=0)  # 0-100
     completed_tasks = Column(Integer, default=0)
-    
-    # 时间
-    start_date = Column(DateTime, default=datetime.utcnow)
-    end_date = Column(DateTime, nullable=True)
-    generated_at = Column(DateTime, default=datetime.utcnow)
-    
-    is_active = Column(Boolean, default=True, index=True)
-    
+    total_tasks = Column(Integer, default=0)
+
+    # Dates
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
     # Relationships
     user = relationship("User", back_populates="study_plans")
-    tasks = relationship("PlanTask", back_populates="plan", cascade="all, delete-orphan")
-    
+    tasks = relationship("PlanTask", back_populates="study_plan", cascade="all, delete-orphan")
+
+    def __repr__(self):
+        return f"<StudyPlan {self.id} user={self.user_id} phase={self.phase.value}>"
+
     def to_dict(self):
+        """Convert to dict."""
         return {
             "id": str(self.id),
             "user_id": str(self.user_id),
+            "name": self.name,
+            "description": self.description,
             "phase": self.phase.value,
-            "total_days": self.total_days,
-            "weak_points": self.weak_points,
-            "daily_study_hours": self.daily_study_hours,
-            "target_score": self.target_score,
-            "completed_days": self.completed_days,
-            "total_tasks": self.total_tasks,
+            "target_date": self.target_date.isoformat() if self.target_date else None,
+            "daily_hours": self.daily_hours,
+            "progress": self.progress,
             "completed_tasks": self.completed_tasks,
-            "start_date": self.start_date.isoformat() if self.start_date else None,
-            "end_date": self.end_date.isoformat() if self.end_date else None,
-            "is_active": self.is_active,
+            "total_tasks": self.total_tasks,
+            "started_at": self.started_at.isoformat() if self.started_at else None,
+            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
         }
 
+
 class PlanTask(Base):
-    """""计划任务模型"""""""__tablename__ ="""plan_tasks"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    plan_id = Column(UUID(as_uuid=True), ForeignKey("""study_plans.id", ondelete="CASCADE"), nullable=False, index=True)
-    
-    # 任务信息
-    type = Column(SQLEnum(TaskType), default=TaskType.REVIEW, nullable=False)
-    day_index = Column(Integer, default=1)  # 第几天
-    order = Column(Integer, default=1)  # 当天任务顺序
-    
-    # 任务内容
-    knowledge_point_id = Column(UUID(as_uuid=True), nullable=True)  # 知识点ID
-    knowledge_point_name = Column(String(200), nullable=True)
-    question_ids = Column(JSONB, default=list)  # 题目ID列表
-    
-    # 状态
-    status = Column(SQLEnum(TaskStatus), default=TaskStatus.PENDING, index=True)
-    
-    # 时间
-    scheduled_date = Column(DateTime, nullable=True)
+    """Plan task model."""
+    __tablename__ = "plan_tasks"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    study_plan_id = Column(UUID(as_uuid=True), ForeignKey("study_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    subject_id = Column(UUID(as_uuid=True), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=True)
+
+    # Task info
+    type = Column(SQLEnum(TaskType), nullable=False)
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+
+    # Content reference
+    knowledge_point_ids = Column(JSONB, nullable=True)  # List of knowledge point IDs
+    resource_url = Column(String(500), nullable=True)
+
+    # Status
+    status = Column(SQLEnum(TaskStatus), default=TaskStatus.PENDING, nullable=False)
+
+    # Timing
+    scheduled_date = Column(DateTime, nullable=True, index=True)
+    started_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
-    time_spent = Column(Integer, default=0)  # 实际用时分钟
-    
-    # 结果
-    score = Column(Integer, nullable=True)  # 得分如果是练习/测试
-    accuracy = Column(Integer, nullable=True)  # 正确率
-    
-    # 关系
-    plan = relationship("StudyPlan", back_populates="tasks")
-    
+
+    # Duration (minutes)
+    expected_duration = Column(Integer, nullable=True)
+    actual_duration = Column(Integer, nullable=True)
+
+    # Priority (1-5)
+    priority = Column(Integer, default=3)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationships
+    study_plan = relationship("StudyPlan", back_populates="tasks")
+
+    def __repr__(self):
+        return f"<PlanTask {self.id} title={self.title} status={self.status.value}>"
+
     def to_dict(self):
+        """Convert to dict."""
         return {
             "id": str(self.id),
-            "plan_id": str(self.plan_id),
+            "study_plan_id": str(self.study_plan_id),
+            "subject_id": str(self.subject_id) if self.subject_id else None,
             "type": self.type.value,
-            "day_index": self.day_index,
-            "order": self.order,
-            "knowledge_point_id": str(self.knowledge_point_id) if self.knowledge_point_id else None,
-            "knowledge_point_name": self.knowledge_point_name,
-            "question_ids": self.question_ids,
+            "title": self.title,
+            "description": self.description,
             "status": self.status.value,
             "scheduled_date": self.scheduled_date.isoformat() if self.scheduled_date else None,
-            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
-            "time_spent": self.time_spent,
-            "score": self.score,
-            "accuracy": self.accuracy,
+            "priority": self.priority,
+            "expected_duration": self.expected_duration,
         }

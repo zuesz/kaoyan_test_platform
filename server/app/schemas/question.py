@@ -1,47 +1,75 @@
-from pydantic import BaseModel, Field
+"""Question schemas for request/response validation."""
+from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from datetime import datetime
-from uuid import UUID
 
-# ===== 题目相关 Schema =====
 
-class QuestionCreate(BaseModel):
-    """"""题目创建请求"""""""""subject_id: UUID
-    type: str = Field(..., pattern=""""^(choice|multi_choice|true_false|fill_blank|short_answer|calculation|case_analysis)$")
-    stem: str
-    stem_media: Optional[List[Dict[str, Any]]] = None
+class QuestionBase(BaseModel):
+    """Base question schema."""
+    type: str
+    difficulty: str = "medium"
+    content: str
     options: Optional[List[Dict[str, Any]]] = None
-    correct_answer: str
-    correct_answer_media: Optional[List[Dict[str, Any]]] = None
+    answer: str
     analysis: Optional[str] = None
-    knowledge_point_ids: Optional[List[str]] = None
-    difficulty: str = Field(default="medium", pattern="^(easy|medium|hard)$")
-    score: float = 5.0
+    point_value: int = 5
+
+
+class QuestionCreate(QuestionBase):
+    """Schema for question creation."""
+    subject_id: str
+    knowledge_point_id: Optional[str] = None
     source: Optional[str] = None
     year: Optional[int] = None
 
+
 class QuestionResponse(BaseModel):
-    """"""题目响应不含答案"""""""""id: UUID
-    subject_id: UUID
+    """Schema for question response."""
+    id: str
+    subject_id: str
+    knowledge_point_id: Optional[str] = None
     type: str
-    stem: str
-    stem_media: Optional[List[Dict[str, Any]]] = None
-    options: Optional[List[Dict[str, Any]]] = None
     difficulty: str
-    score: float
-    knowledge_point_ids: Optional[List[str]] = None
-    
+    content: str
+    options: Optional[List[Dict[str, Any]]] = None
+    answer: str
+    analysis: Optional[str] = None
+    point_value: int
+    source: Optional[str] = None
+    year: Optional[int] = None
+    usage_count: int = 0
+    correct_rate: Optional[float] = None
+
     class Config:
         from_attributes = True
 
-class QuestionDetailResponse(QuestionResponse):"""""""""题目详情响应含答案"""""""""correct_answer: str
-    analysis: Optional[str] = None
-    source: Optional[str] = None
-    year: Optional[int] = None
 
-class QuestionListResponse(BaseModel):"""""""""题目列表响应""""""
-    items: List[QuestionResponse]
-    total: int
-    page: int
-    page_size: int
-    total_pages: int
+class KnowledgePointBase(BaseModel):
+    """Base knowledge point schema."""
+    code: Optional[str] = None
+    name: str
+    level: int = 1
+    weight: float = 1.0
+    description: Optional[str] = None
+
+
+class KnowledgePointCreate(KnowledgePointBase):
+    """Schema for knowledge point creation."""
+    subject_id: str
+    parent_id: Optional[str] = None
+
+
+class KnowledgePointResponse(BaseModel):
+    """Schema for knowledge point response."""
+    id: str
+    subject_id: str
+    parent_id: Optional[str] = None
+    code: Optional[str] = None
+    name: str
+    level: int
+    weight: float
+    description: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True

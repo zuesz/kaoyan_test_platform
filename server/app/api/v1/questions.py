@@ -1,139 +1,132 @@
+"""Question management API endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
-from typing import List, Optional
-from uuid import UUID
-import random
-import time
+from sqlalchemy import select
 
 from app.core.database import get_db
+from app.core.security import get_current_active_user
 from app.models.user import User
-from app.models.question import Question, QuestionType, Difficulty
-from app.schemas.question import (
-    QuestionCreate,
-    QuestionResponse,
-    QuestionDetailResponse,
-    QuestionListResponse,
-)
-from app.api.deps import get_current_user
+from app.models.question import Question, KnowledgePoint
+from app.schemas.question import QuestionCreate, QuestionResponse, KnowledgePointCreate, KnowledgePointResponse
+from typing import List, Optional
 
-router = APIRouter(prefix="/questions", tags=["题目"])
+router = APIRouter(prefix="/questions", tags=["Questions"])
 
-@router.get("/", response_model=QuestionListResponse)
+
+@router.get("", response_model=List[QuestionResponse])
 async def list_questions(
     subject_id: Optional[str] = None,
     knowledge_point_id: Optional[str] = None,
     difficulty: Optional[str] = None,
-    question_type: Optional[str] = None,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
+    skip: int = 0,
+    limit: int = 50,
     db: AsyncSession = Depends(get_db)
 ):
-    """"""获取题目列表分页"""""""""query = select(Question)
-    
-    # 筛选条件
+    """List questions with optional filters."""
+    query = select(Question)
+
     if subject_id:
-        query = query.where(Question.subject_id == UUID(subject_id))
-    
+        query = query.where(Question.subject_id == subject_id)
+    if knowledge_point_id:
+        query = query.where(Question.knowledge_point_id == knowledge_point_id)
     if difficulty:
-        query = query.where(Question.difficulty == Difficulty(difficulty))
-    
-    if question_type:
-        query = query.where(Question.type == QuestionType(question_type))
-    
-    # 计算总数
-    count_query = select(func.count()).select_from(query.subquery())
-    total_result = await db.execute(count_query)
-    total = total_result.scalar()
-    
-    # 分页
-    offset = (page - 1) * page_size
-    query = query.offset(offset).limit(page_size).order_by(Question.created_at.desc())
-    
+        query = query.where(Question.difficulty == difficulty)
+
+    query = query.offset(skip).limit(limit)
     result = await db.execute(query)
     questions = result.scalars().all()
-    
-    return QuestionListResponse(
-        items=[QuestionResponse.model_validate(q) for q in questions],
-        total=total,
-        page=page,
-        page_size=page_size,
-        total_pages=(total + page_size - 1) // page_size
-    )
 
-@router.get(""""/{question_id}", response_model=QuestionDetailResponse)
+    return questions
+
+
+@router.get("/{question_id}", response_model=QuestionResponse)
 async def get_question(
     question_id: str,
     db: AsyncSession = Depends(get_db)
 ):
-    """"""获取题目详情含答案"""""""""result = await db.execute(select(Question).where(Question.id == UUID(question_id)))
+    """Get question by ID."""
+    result = await db.execute(select(Question).where(Question.id == question_id))
     question = result.scalar_one_or_none()
-    
+
     if not question:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=""""题目不存在"""")
-    
-    return QuestionDetailResponse.model_validate(question)
+            detail="Question not found"
+        )
 
-@router.post(""""/", response_model=QuestionResponse, status_code=status.HTTP_201_CREATED)
+    return question
+
+
+@router.post("", response_model=QuestionResponse, status_code=status.HTTP_201_CREATED)
 async def create_question(
-    question_create: QuestionCreate,
+    question_data: QuestionCreate,
+    current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """"""创建题目管理员"""""""""question = Question(
-        subject_id=question_create.subject_id,
-        type=QuestionType(question_create.type),
-        stem=question_create.stem,
-        stem_media=question_create.stem_media or [],
-        options=question_create.options or [],
-        correct_answer=question_create.correct_answer,
-        analysis=question_create.analysis,
-        knowledge_point_ids=question_create.knowledge_point_ids or [],
-        difficulty=Difficulty(question_create.difficulty),
-        score=question_create.score,
-        source=question_create.source,
-        year=question_create.year,
+    """Create a new question."""
+    new_question = Question(
+        subject_id=question_data.subject_id,
+        knowledge_point_id=question_data.knowledge_point_id,
+        type=question_data.type,
+        difficulty=question_data.difficulty,
+        content=question_data.content,
+        options=question_data.options,
+        answer=question_data.answer,
+        analysis=question_data.analysis,
+        point_value=question_data.point_value,
+        source=question_data.source,
+        year=question_data.year
     )
-    
-    db.add(question)
-    await db.commit()
-    await db.refresh(question)
-    
-    return QuestionResponse.model_validate(question)
 
-@router.post(""""/random", response_model=List[QuestionResponse])
-async def get_random_questions(
-    subject_id: str,
-    count: int = Query(20, ge=5, le=100),
-    difficulty: Optional[str] = None,
-    knowledge_point_ids: Optional[List[str]] = None,
-    shuffle: bool = True,
-    seed: Optional[str] = None,
+    db.add(new_question)
+    await db.commit()
+    await db.refresh(new_question)
+
+    return new_question
+
+
+@router.get("/knowledge-points/", response_model=List[KnowledgePointResponse])
+async def list_knowledge_points(
+    subject_id: str = Query(..., description="Subject ID"),
+    parent_id: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
     db: AsyncSession = Depends(get_db)
 ):
-    """"""获取随机题目用于测试"""""""""query = select(Question).where(Question.subject_id == UUID(subject_id))
-    
-    if difficulty:
-        query = query.where(Question.difficulty == Difficulty(difficulty))
-    
-    if knowledge_point_ids:
-        # 知识点筛选简化版实际需要 JSONB 查询
-        pass
-    
-    result = await db.execute(query)
-    all_questions = result.scalars().all()
-    
-    if len(all_questions) < count:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f""""题目数量不足仅 {len(all_questions)} 道题"""")
-    
-    # 随机选择
-    if shuffle:
-        random.seed(seed or f""""{time.time()}")
-        selected = random.sample(all_questions, count)
+    """List knowledge points for a subject."""
+    query = select(KnowledgePoint).where(KnowledgePoint.subject_id == subject_id)
+
+    if parent_id:
+        query = query.where(KnowledgePoint.parent_id == parent_id)
     else:
-        selected = all_questions[:count]
-    
-    return [QuestionResponse.model_validate(q) for q in selected]
+        query = query.where(KnowledgePoint.parent_id == None)
+
+    query = query.offset(skip).limit(limit)
+    result = await db.execute(query)
+    points = result.scalars().all()
+
+    return points
+
+
+@router.post("/knowledge-points", response_model=KnowledgePointResponse, status_code=status.HTTP_201_CREATED)
+async def create_knowledge_point(
+    kp_data: KnowledgePointCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Create a new knowledge point."""
+    new_kp = KnowledgePoint(
+        subject_id=kp_data.subject_id,
+        parent_id=kp_data.parent_id,
+        code=kp_data.code,
+        name=kp_data.name,
+        level=kp_data.level,
+        weight=kp_data.weight,
+        description=kp_data.description
+    )
+
+    db.add(new_kp)
+    await db.commit()
+    await db.refresh(new_kp)
+
+    return new_kp

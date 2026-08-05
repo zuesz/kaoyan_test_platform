@@ -1,4 +1,5 @@
-from sqlalchemy import Column, String, Integer, Float, ForeignKey, Enum as SQLEnum, DateTime, Text
+"""Test session and answer models."""
+from sqlalchemy import Column, String, Integer, Float, ForeignKey, DateTime, Text, Enum as SQLEnum
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -7,115 +8,119 @@ import enum
 
 from app.core.database import Base
 
+
 class TestMode(str, enum.Enum):
-    """""测试模式"""""""PRACTICE ="""practice"""# 练习模式
-    MOCK_EXAM ="""mock_exam"""# 模拟考试
-    DAILY_RECOMMEND ="""daily_recommend"""# 每日推荐
-    WEAK_POINT ="""weak_point"""# 薄弱点专项
-    CHAPTER_TEST ="""chapter_test"""# 章节测试
+    """Test mode enumeration."""
+    PRACTICE = "practice"
+    EXAM = "exam"
+    MOCK = "mock"
 
-class TestStatus(str, enum.Enum):"""""""测试状态"""""""IN_PROGRESS ="""in_progress"""# 进行中
-    SUBMITTED ="""submitted"""# 已提交
-    ABANDONED ="""abandoned"""# 已放弃
 
-class TestSession(Base):"""""""测试会话模型"""""""__tablename__ ="""test_sessions"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("""users.id", ondelete="CASCADE"), nullable=False, index=True)
-    subject_id = Column(UUID(as_uuid=True), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
-    
-    # 测试配置
+class TestStatus(str, enum.Enum):
+    """Test status enumeration."""
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    ABANDONED = "abandoned"
+
+
+class AnswerType(str, enum.Enum):
+    """Answer type enumeration."""
+    CORRECT = "correct"
+    WRONG = "wrong"
+    SKIPPED = "skipped"
+
+
+class TestSession(Base):
+    """Test session model."""
+    __tablename__ = "test_sessions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    # Test configuration
     mode = Column(SQLEnum(TestMode), default=TestMode.PRACTICE, nullable=False)
+    subject_ids = Column(JSONB, nullable=False)  # List of subject IDs
     question_count = Column(Integer, default=20)
-    shuffle_seed = Column(String(50), nullable=True)  # 随机种子userId+timestamp
-    
-    # 题目列表
-    question_ids = Column(JSONB, default=list)  # ["uuid1", "uuid2", ...]
-    
-    # 状态
-    status = Column(SQLEnum(TestStatus), default=TestStatus.IN_PROGRESS, nullable=False, index=True)
-    
-    # 成绩
-    total_score = Column(Float, default=0.0)
-    max_score = Column(Float, default=100.0)
-    accuracy = Column(Float, default=0.0)  # 正确率
-    
-    # 时间
-    started_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    submitted_at = Column(DateTime, nullable=True)
-    duration = Column(Integer, default=0)  # 答题时长秒
-    
-    # 分析结果
-    weak_points = Column(JSONB, default=list)  # 薄弱知识点
-    score_by_type = Column(JSONB, default=dict)  # 按题型得分明细
-    score_by_kp = Column(JSONB, default=dict)  # 按知识点得分明细
-    
-    created_at = Column(DateTime, default=datetime.utcnow)
-    
+    time_limit = Column(Integer, nullable=True)  # minutes
+
+    # Progress
+    status = Column(SQLEnum(TestStatus), default=TestStatus.IN_PROGRESS, nullable=False)
+    current_question_index = Column(Integer, default=0)
+
+    # Results
+    total_score = Column(Float, nullable=True)
+    correct_count = Column(Integer, default=0)
+    wrong_count = Column(Integer, default=0)
+    skipped_count = Column(Integer, default=0)
+
+    # Timing
+    started_at = Column(DateTime, default=datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
     # Relationships
     user = relationship("User", back_populates="test_sessions")
-    subject = relationship("Subject")
-    answers = relationship("TestAnswer", back_populates="session", cascade="all, delete-orphan")
-    
+    answers = relationship("TestAnswer", back_populates="test_session", cascade="all, delete-orphan")
+    error_questions = relationship("ErrorQuestion", back_populates="test_session")
+
+    def __repr__(self):
+        return f"<TestSession {self.id} user={self.user_id} status={self.status.value}>"
+
     def to_dict(self):
+        """Convert to dict."""
         return {
             "id": str(self.id),
             "user_id": str(self.user_id),
-            "subject_id": str(self.subject_id),
             "mode": self.mode.value,
+            "subject_ids": self.subject_ids,
             "question_count": self.question_count,
+            "time_limit": self.time_limit,
             "status": self.status.value,
             "total_score": self.total_score,
-            "max_score": self.max_score,
-            "accuracy": self.accuracy,
+            "correct_count": self.correct_count,
+            "wrong_count": self.wrong_count,
             "started_at": self.started_at.isoformat() if self.started_at else None,
-            "submitted_at": self.submitted_at.isoformat() if self.submitted_at else None,
-            "duration": self.duration,
-            "weak_points": self.weak_points,
-            "score_by_type": self.score_by_type,
-            "score_by_kp": self.score_by_kp,
+            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
         }
 
-class AnswerType(str, enum.Enum):
-    """""答案类型"""""""CHOICE ="""choice"""# 选择题答案
-    TEXT ="""text"""# 文本答案
-    FILE ="""file"""# 文件答案图片PDF
-    DRAWING ="""drawing"""# 绘图答案
 
-class TestAnswer(Base):"""""""测试答案模型"""""""__tablename__ ="""test_answers"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    session_id = Column(UUID(as_uuid=True), ForeignKey("""test_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+class TestAnswer(Base):
+    """Test answer model."""
+    __tablename__ = "test_answers"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    test_session_id = Column(UUID(as_uuid=True), ForeignKey("test_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
     question_id = Column(UUID(as_uuid=True), ForeignKey("questions.id", ondelete="CASCADE"), nullable=False, index=True)
-    
-    # 答案内容
-    answer_type = Column(SQLEnum(AnswerType), default=AnswerType.CHOICE)
-    selected_options = Column(JSONB, default=list)  # 选择的选项["A"] 或 ["A", "B", "C"]
-    text_content = Column(Text, nullable=True)  # 文本答案
-    file_urls = Column(JSONB, default=list)  # 文件URL列表
-    
-    # 评分结果
-    is_correct = Column(UUID(as_uuid=False), default=False)
-    score = Column(Float, default=0.0)
-    max_score = Column(Float, default=5.0)
-    
-    # AI 评分结果主观题
-    ai_score = Column(Float, nullable=True)
-    ai_feedback = Column(Text, nullable=True)
-    
-    # 时间
+
+    # Answer content
+    user_answer = Column(Text, nullable=True)
+    type = Column(SQLEnum(AnswerType), nullable=False)
+    is_correct = Column(Integer, default=0)
+
+    # Scoring
+    score = Column(Float, default=0)
+    max_score = Column(Float, default=5)
+
+    # Timing
+    time_spent = Column(Integer, nullable=True)  # seconds
     answered_at = Column(DateTime, default=datetime.utcnow)
-    time_spent = Column(Integer, default=0)  # 答题用时秒
-    
-    # 关系
-    session = relationship("TestSession", back_populates="answers")
-    
+
+    # Relationships
+    test_session = relationship("TestSession", back_populates="answers")
+    question = relationship("Question", back_populates="test_answers")
+
+    def __repr__(self):
+        return f"<TestAnswer {self.id} question={self.question_id} correct={self.is_correct}>"
+
     def to_dict(self):
+        """Convert to dict."""
         return {
             "id": str(self.id),
-            "session_id": str(self.session_id),
+            "test_session_id": str(self.test_session_id),
             "question_id": str(self.question_id),
-            "answer_type": self.answer_type.value,
-            "selected_options": self.selected_options,
-            "text_content": self.text_content,
-            "is_correct": self.is_correct,
+            "user_answer": self.user_answer,
+            "type": self.type.value,
+            "is_correct": bool(self.is_correct),
             "score": self.score,
-            "max_score": self.max_score,
-            "time_spent": self.time_spent,
         }

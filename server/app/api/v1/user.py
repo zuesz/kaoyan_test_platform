@@ -1,217 +1,116 @@
-""""""User management API endpoints for kaoyan test platform."""""""""from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, EmailStr
-from typing import Optional, List
-from datetime import datetime
-
-from app.api.deps import get_current_user, get_db
-from app.models.user import User
+"""User management API endpoints."""
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
-router = APIRouter(prefix=""""/users", tags=["User Management"])
+from app.core.database import get_db
+from app.core.security import get_current_active_user
+from app.api.deps import get_current_admin_user
+from app.models.user import User
+from app.schemas.user import UserResponse, UserUpdate
+from typing import List
 
-class UserProfileUpdate(BaseModel):
-    nickname: Optional[str] = None
-    phone: Optional[str] = None
-    bio: Optional[str] = None
+router = APIRouter(prefix="/users", tags=["Users"])
 
-class UserSettingsUpdate(BaseModel):
-    notifications: Optional[dict] = None
-    privacy: Optional[dict] = None
-    appearance: Optional[dict] = None
-    practice: Optional[dict] = None
 
-class StudyStats(BaseModel):
-    total_days: int
-    practice_count: int
-    total_questions: int
-    correct_rate: float
-    total_time: int
-    streak_days: int
-
-@router.get("/me", response_model=dict)
+@router.get("/me", response_model=UserResponse)
 async def get_current_user_info(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_active_user)
 ):
-    """"""Get current user information."""""""""return {""""success": True,
-        "data": {
-            "id": current_user.id,
-            "email": current_user.email,
-            "nickname": current_user.nickname,
-            "phone": getattr(current_user, 'phone', None),
-            "bio": getattr(current_user, 'bio', None),
-            "role": current_user.role.value if hasattr(current_user.role, 'value') else current_user.role,
-            "created_at": current_user.created_at.isoformat() if current_user.created_at else None,
-        }
-    }
+    """Get current user information."""
+    return current_user
 
-@router.patch("/me", response_model=dict)
-async def update_profile(
-    profile: UserProfileUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """"""Update user profile."""""""""# TODO: Update database
-    update_data = profile.model_dump(exclude_unset=True)
-    if update_data:
-        # await db.execute(
-        #     update(User).where(User.id == current_user.id).values(**update_data)
-        # )
-        pass
-    
-    return {""""success": True,
-        "message": "Profile updated",
-        "data": update_data
-    }
 
-@router.get("/me/stats", response_model=dict)
-async def get_user_stats(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+@router.put("/me", response_model=UserResponse)
+async def update_current_user(
+    user_data: UserUpdate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
 ):
-    """"""Get user study statistics."""""""""# TODO: Query database statistics
-    return {""""success": True,
-        "data": {
-            "total_days": 45,
-            "practice_count": 128,
-            "total_questions": 456,
-            "correct_rate": 82.5,
-            "total_time": 360,
-            "streak_days": 12,
-        }
-    }
+    """Update current user information."""
+    if user_data.nickname is not None:
+        current_user.nickname = user_data.nickname
+    if user_data.avatar is not None:
+        current_user.avatar = user_data.avatar
 
-@router.get("/me/settings", response_model=dict)
-async def get_user_settings(
-    current_user: User = Depends(get_current_user),
-):
-    """"""Get user settings."""""""""# TODO: Get from database
-    return {""""success": True,
-        "data": {
-            "notifications": {
-                "daily_reminder": True,
-                "weak_point_alert": True,
-                "exam_reminder": True,
-                "weekly_report": False,
-            },
-            "privacy": {
-                "show_profile": True,
-                "show_stats": False,
-            },
-            "appearance": {
-                "theme": "light",
-                "font_size": "medium",
-            },
-            "practice": {
-                "default_question_count": 10,
-                "show_timer": True,
-                "auto_save": True,
-                "confirm_submit": True,
-                "shuffle_options": False,
-            }
-        }
-    }
+    await db.commit()
+    await db.refresh(current_user)
 
-@router.patch("/me/settings", response_model=dict)
-async def update_user_settings(
-    settings: UserSettingsUpdate,
-    current_user: User = Depends(get_current_user),
-):
-    """"""Update user settings."""""""""# TODO: Save to database
-    update_data = settings.model_dump(exclude_unset=True)
-    print(f""""Update user settings: {update_data}")
-    
-    return {
-        "success": True,
-        "message": "Settings saved",
-        "data": update_data
-    }
+    return current_user
 
-@router.post("/me/avatar", response_model=dict)
-async def update_avatar(
-    avatar_url: str = Query(..., description="Avatar URL"),
-    current_user: User = Depends(get_current_user),
-):
-    """"""Update avatar."""""""""# TODO: Save avatar URL
-    return {""""success": True,
-        "message": "Avatar updated",
-        "data": {"avatar_url": avatar_url}
-    }
 
-@router.post("/change-password", response_model=dict)
-async def change_password(
-    old_password: str = Query(...),
-    new_password: str = Query(...),
-    current_user: User = Depends(get_current_user),
+@router.get("", response_model=List[UserResponse])
+async def list_users(
+    skip: int = 0,
+    limit: int = 100,
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db)
 ):
-    """"""Change password."""""""""# TODO: Verify old password, change to new password
-    # from app.core.security import verify_password, hash_password
-    # if not verify_password(old_password, current_user.hashed_password):
-    #     raise HTTPException(status_code=400, detail=""""Incorrect old password")
-    # hashed = hash_password(new_password)
-    # await db.execute(update(User).where(User.id == current_user.id).values(hashed_password=hashed))
-    
-    return {
-        "success": True,
-        "message": "Password changed""""}
+    """List all users (admin only)."""
+    result = await db.execute(select(User).offset(skip).limit(limit))
+    users = result.scalars().all()
 
-@router.post(""""/bind-email", response_model=dict)
-async def bind_email(
-    email: EmailStr = Query(...),
-    code: str = Query(..., description="Verification code"),
-    current_user: User = Depends(get_current_user),
-):
-    """"""Bind email."""""""""# TODO: Verify code, bind email
-    
-    return {""""success": True,
-        "message": "Email bound""""}
+    return users
 
-@router.post(""""/send-bind-code", response_model=dict)
-async def send_bind_code(
-    email: EmailStr = Query(...),
-):
-    """"""Send bind email verification code."""""""""# TODO: Send verification code email
-    
-    return {""""success": True,
-        "message": "Verification code sent""""}
 
-@router.delete(""""/account", response_model=dict)
-async def delete_account(
-    password: str = Query(...),
-    confirm: bool = Query(..., description="Confirm deletion"),
-    current_user: User = Depends(get_current_user),
+@router.get("/{user_id}", response_model=UserResponse)
+async def get_user(
+    user_id: str,
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db)
 ):
-    """"""Delete account."""""""""if not confirm:
-        raise HTTPException(status_code=400, detail=""""Please confirm deletion")
-    
-    # TODO: Verify password, delete account
-    # from app.core.security import verify_password
-    # if not verify_password(password, current_user.hashed_password):
-    #     raise HTTPException(status_code=400, detail="Incorrect password")
-    
-    return {
-        "success": True,
-        "message": "Account deleted""""}
+    """Get user by ID (admin only)."""
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
 
-@router.post(""""/2fa/enable", response_model=dict)
-async def enable_2fa(
-    current_user: User = Depends(get_current_user),
-):
-    """"""Enable two-factor authentication."""""""""# TODO: Generate secret, return QR code
-    return {""""success": True,
-        "message": "2FA enabled",
-        "data": {
-            "secret": "XXXXXXXXXXXX",
-            "qr_code_url": "otpauth://totp/...""""}
-    }
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found"
+        )
 
-@router.post(""""/2fa/disable", response_model=dict)
-async def disable_2fa(
-    code: str = Query(...),
-    current_user: User = Depends(get_current_user),
+    return user
+
+
+@router.put("/{user_id}/deactivate")
+async def deactivate_user(
+    user_id: str,
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db)
 ):
-    """"""Disable two-factor authentication."""""""""# TODO: Verify code, disable 2FA
-    
-    return {""""success": True,
-        "message": "2FA disabled"
-    }
+    """Deactivate a user (admin only)."""
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found"
+        )
+
+    user.is_active = False
+    await db.commit()
+
+    return {"message": "User deactivated successfully"}
+
+
+@router.put("/{user_id}/activate")
+async def activate_user(
+    user_id: str,
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Activate a user (admin only)."""
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found"
+        )
+
+    user.is_active = True
+    await db.commit()
+
+    return {"message": "User activated successfully"}

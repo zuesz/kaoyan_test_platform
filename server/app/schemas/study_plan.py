@@ -1,67 +1,67 @@
-from pydantic import BaseModel, Field
+"""Study plan schemas for request/response validation."""
+from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from datetime import datetime
-from uuid import UUID
 
-# ===== 学习计划相关 Schema =====
 
-class StudyPlanGenerate(BaseModel):
-    """"""生成学习计划请求"""""""""subject_id: Optional[UUID] = None  # 不指定则基于所有科目
-    phase: str = Field(default=""""foundation", pattern="^(foundation|reinforce|sprint)$")
-    total_days: int = Field(default=30, ge=7, le=90)
-    daily_study_hours: int = Field(default=3, ge=1, le=8)
-    target_score: int = Field(default=120, ge=60, le=150)
-    
+class StudyPlanBase(BaseModel):
+    """Base study plan schema."""
+    name: str
+    description: Optional[str] = None
+    phase: str = "basic"
+    target_date: Optional[datetime] = None
+    daily_hours: float = 4.0
+
+
+class StudyPlanCreate(StudyPlanBase):
+    """Schema for study plan creation."""
+    pass
+
+
+class StudyPlanResponse(BaseModel):
+    """Schema for study plan response."""
+    id: str
+    user_id: str
+    name: str
+    description: Optional[str] = None
+    phase: str
+    target_date: Optional[datetime] = None
+    daily_hours: float
+    progress: int
+    completed_tasks: int
+    total_tasks: int
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+
     class Config:
-        json_schema_extra = {
-            "example": {
-                "phase": "foundation",
-                "total_days": 30,
-                "daily_study_hours": 3,
-                "target_score": 120
-            }
-        }
+        from_attributes = True
+
+
+class PlanTaskCreate(BaseModel):
+    """Schema for plan task creation."""
+    type: str
+    title: str
+    description: Optional[str] = None
+    knowledge_point_ids: Optional[List[str]] = None
+    resource_url: Optional[str] = None
+    scheduled_date: Optional[datetime] = None
+    expected_duration: Optional[int] = None
+    priority: int = 3
+
 
 class PlanTaskResponse(BaseModel):
-    """"""计划任务响应"""""""""id: UUID
-    plan_id: UUID
+    """Schema for plan task response."""
+    id: str
+    study_plan_id: str
+    subject_id: Optional[str] = None
     type: str
-    day_index: int
-    order: int
-    knowledge_point_id: Optional[UUID] = None
-    knowledge_point_name: Optional[str] = None
-    question_ids: List[str] = []
+    title: str
+    description: Optional[str] = None
     status: str
     scheduled_date: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
-    time_spent: int
-    score: Optional[int] = None
-    accuracy: Optional[int] = None
-    
+    priority: int
+    expected_duration: Optional[int] = None
+    actual_duration: Optional[int] = None
+
     class Config:
         from_attributes = True
-
-class StudyPlanResponse(BaseModel):"""""""""学习计划响应"""""""""id: UUID
-    user_id: UUID
-    phase: str
-    total_days: int
-    weak_points: List[Dict[str, Any]] = []
-    daily_study_hours: int
-    target_score: int
-    completed_days: int
-    total_tasks: int
-    completed_tasks: int
-    start_date: datetime
-    end_date: Optional[datetime] = None
-    is_active: bool
-    
-    class Config:
-        from_attributes = True
-
-class StudyPlanDetailResponse(StudyPlanResponse):"""""""""学习计划详情响应含任务列表"""""""""tasks: List[PlanTaskResponse] = []
-
-class PlanTaskComplete(BaseModel):"""""""""标记任务完成请求""""""
-    time_spent: int = Field(..., ge=0)  # 实际用时分钟
-    score: Optional[int] = None
-    accuracy: Optional[int] = None
-    notes: Optional[str] = None
