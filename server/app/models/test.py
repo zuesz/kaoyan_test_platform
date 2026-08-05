@@ -8,18 +8,18 @@ import enum
 from app.core.database import Base
 
 class TestMode(str, enum.Enum):
-    """"""测试模式"""""""""PRACTICE =""""practice""""# 练习模式
-    MOCK_EXAM =""""mock_exam""""# 模拟考试
-    DAILY_RECOMMEND =""""daily_recommend""""# 每日推荐
-    WEAK_POINT =""""weak_point""""# 薄弱点专项
-    CHAPTER_TEST =""""chapter_test""""# 章节测试
+    """""测试模式"""""""PRACTICE ="""practice"""# 练习模式
+    MOCK_EXAM ="""mock_exam"""# 模拟考试
+    DAILY_RECOMMEND ="""daily_recommend"""# 每日推荐
+    WEAK_POINT ="""weak_point"""# 薄弱点专项
+    CHAPTER_TEST ="""chapter_test"""# 章节测试
 
-class TestStatus(str, enum.Enum):"""""""""测试状态"""""""""IN_PROGRESS =""""in_progress""""# 进行中
-    SUBMITTED =""""submitted""""# 已提交
-    ABANDONED =""""abandoned""""# 已放弃
+class TestStatus(str, enum.Enum):"""""""测试状态"""""""IN_PROGRESS ="""in_progress"""# 进行中
+    SUBMITTED ="""submitted"""# 已提交
+    ABANDONED ="""abandoned"""# 已放弃
 
-class TestSession(Base):"""""""""测试会话模型"""""""""__tablename__ =""""test_sessions""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey(""""users.id", ondelete="CASCADE"), nullable=False, index=True)
+class TestSession(Base):"""""""测试会话模型"""""""__tablename__ ="""test_sessions"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("""users.id", ondelete="CASCADE"), nullable=False, index=True)
     subject_id = Column(UUID(as_uuid=True), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # 测试配置
@@ -75,13 +75,13 @@ class TestSession(Base):"""""""""测试会话模型"""""""""__tablename__ =""""t
         }
 
 class AnswerType(str, enum.Enum):
-    """"""答案类型"""""""""CHOICE =""""choice""""# 选择题答案
-    TEXT =""""text""""# 文本答案
-    FILE =""""file""""# 文件答案图片PDF
-    DRAWING =""""drawing""""# 绘图答案
+    """""答案类型"""""""CHOICE ="""choice"""# 选择题答案
+    TEXT ="""text"""# 文本答案
+    FILE ="""file"""# 文件答案图片PDF
+    DRAWING ="""drawing"""# 绘图答案
 
-class TestAnswer(Base):"""""""""测试答案模型"""""""""__tablename__ =""""test_answers""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    session_id = Column(UUID(as_uuid=True), ForeignKey(""""test_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+class TestAnswer(Base):"""""""测试答案模型"""""""__tablename__ ="""test_answers"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    session_id = Column(UUID(as_uuid=True), ForeignKey("""test_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
     question_id = Column(UUID(as_uuid=True), ForeignKey("questions.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # 答案内容

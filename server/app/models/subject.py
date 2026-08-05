@@ -8,15 +8,15 @@ import enum
 from app.core.database import Base
 
 class MajorCategory(str, enum.Enum):
-    """"""专业门类"""""""""PHILOSOPHY =""""01_哲学""""ECONOMICS =""""02_经济学""""LAW =""""03_法学""""EDUCATION =""""04_教育学""""LITERATURE =""""05_文学""""HISTORY =""""06_历史学""""SCIENCE =""""07_理学""""ENGINEERING =""""08_工学""""AGRICULTURE =""""09_农学""""MEDICINE =""""10_医学""""MILITARY =""""11_军事学""""MANAGEMENT =""""12_管理学""""ARTS =""""13_艺术学""""class EnglishType(str, enum.Enum):"""""""""英语类型"""""""""ENGLISH_1 =""""english_1""""# 英语一
-    ENGLISH_2 =""""english_2""""# 英语二
+    """""专业门类"""""""PHILOSOPHY ="""01_哲学"""ECONOMICS ="""02_经济学"""LAW ="""03_法学"""EDUCATION ="""04_教育学"""LITERATURE ="""05_文学"""HISTORY ="""06_历史学"""SCIENCE ="""07_理学"""ENGINEERING ="""08_工学"""AGRICULTURE ="""09_农学"""MEDICINE ="""10_医学"""MILITARY ="""11_军事学"""MANAGEMENT ="""12_管理学"""ARTS ="""13_艺术学"""class EnglishType(str, enum.Enum):"""""""英语类型"""""""ENGLISH_1 ="""english_1"""# 英语一
+    ENGLISH_2 ="""english_2"""# 英语二
 
-class MathType(str, enum.Enum):"""""""""数学类型"""""""""MATH_1 =""""math_1""""# 数学一
-    MATH_2 =""""math_2""""# 数学二
-    MATH_3 =""""math_3""""# 数学三
-    NO_MATH =""""no_math""""# 不考数学
+class MathType(str, enum.Enum):"""""""数学类型"""""""MATH_1 ="""math_1"""# 数学一
+    MATH_2 ="""math_2"""# 数学二
+    MATH_3 ="""math_3"""# 数学三
+    NO_MATH ="""no_math"""# 不考数学
 
-class Subject(Base):"""""""""科目模型"""""""""__tablename__ =""""subjects""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+class Subject(Base):"""""""科目模型"""""""__tablename__ ="""subjects"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
     code = Column(String(50), unique=True, nullable=False, index=True)  # 科目代码politics, math_1, english_1, 408
     name = Column(String(100), nullable=False)  # 科目名称政治数学一英语一计算机学科专业基础
     category = Column(String(50), nullable=True)  # 科目分类公共课统考专业课自命题专业课
@@ -27,12 +27,12 @@ class Subject(Base):"""""""""科目模型"""""""""__tablename__ =""""subjects"""
     created_at = Column(DateTime, default=datetime.utcnow)
     
     # Relationships
-    knowledge_points = relationship(""""KnowledgePoint", back_populates="subject", cascade="all, delete-orphan")
+    knowledge_points = relationship("""KnowledgePoint", back_populates="subject", cascade="all, delete-orphan")
     questions = relationship("Question", back_populates="subject", cascade="all, delete-orphan")
     
     def __repr__(self):
-        return f"<Subject {self.code}: {self.name}>""""def to_dict(self):
-        return {""""id": str(self.id),
+        return f"<Subject {self.code}: {self.name}>"""def to_dict(self):
+        return {"""id": str(self.id),
             "code": self.code,
             "name": self.name,
             "category": self.category,
@@ -43,8 +43,8 @@ class Subject(Base):"""""""""科目模型"""""""""__tablename__ =""""subjects"""
         }
 
 class SubjectSelection(Base):
-    """"""用户科目组合选择"""""""""__tablename__ =""""subject_selections""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey(""""users.id", ondelete="CASCADE"), nullable=False, index=True)
+    """""用户科目组合选择"""""""__tablename__ ="""subject_selections"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("""users.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # 统考科目
     politics = Column(Boolean, default=True)  # 政治必考

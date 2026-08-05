@@ -1,4 +1,4 @@
-"""""""""Kaoyan Test Platform - Error Question Model""""""""""""import uuid
+""""""Kaoyan Test Platform - Error Question Model"""""""import uuid
 from datetime import datetime
 from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, ForeignKey, JSON
 from sqlalchemy.dialects.postgresql import UUID
@@ -7,8 +7,8 @@ from sqlalchemy.sql import func
 
 from app.core.database import Base
 
-class ErrorQuestion(Base):"""""""""Error Question Record"""""""""__tablename__ =""""error_questions""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=True), ForeignKey(""""users.id"), nullable=False, index=True)
+class ErrorQuestion(Base):""""""Error Question Record"""""""__tablename__ ="""error_questions"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("""users.id"), nullable=False, index=True)
     question_id = Column(UUID(as_uuid=True), ForeignKey("questions.id"), nullable=False, index=True)
     
     # Question snapshot
@@ -42,8 +42,8 @@ class ErrorQuestion(Base):"""""""""Error Question Record"""""""""__tablename__ =
     review_records = relationship("ReviewRecord", back_populates="error_question", cascade="all, delete-orphan")
 
 class ReviewRecord(Base):
-    """"""Review Record"""""""""__tablename__ =""""review_records""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    error_question_id = Column(UUID(as_uuid=True), ForeignKey(""""error_questions.id"), nullable=False, index=True)
+    """"Review Record""""""__tablename__ ="""review_records"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    error_question_id = Column(UUID(as_uuid=True), ForeignKey("""error_questions.id"), nullable=False, index=True)
     
     # Review result
     is_correct = Column(Boolean, nullable=False)

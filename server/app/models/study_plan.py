@@ -8,22 +8,22 @@ import enum
 from app.core.database import Base
 
 class PlanPhase(str, enum.Enum):
-    """"""复习阶段"""""""""FOUNDATION =""""foundation""""# 基础阶段30天
-    REINFORCE =""""reinforce""""# 强化阶段40天
-    SPRINT =""""sprint""""# 冲刺阶段20天
+    """""复习阶段"""""""FOUNDATION ="""foundation"""# 基础阶段30天
+    REINFORCE ="""reinforce"""# 强化阶段40天
+    SPRINT ="""sprint"""# 冲刺阶段20天
 
-class TaskType(str, enum.Enum):"""""""""任务类型"""""""""REVIEW =""""review""""# 知识点复习
-    PRACTICE =""""practice""""# 习题练习
-    ERROR_REVIEW =""""error_review""""# 错题回顾
-    MOCK_TEST =""""mock_test""""# 模拟测试
+class TaskType(str, enum.Enum):"""""""任务类型"""""""REVIEW ="""review"""# 知识点复习
+    PRACTICE ="""practice"""# 习题练习
+    ERROR_REVIEW ="""error_review"""# 错题回顾
+    MOCK_TEST ="""mock_test"""# 模拟测试
 
-class TaskStatus(str, enum.Enum):"""""""""任务状态"""""""""PENDING =""""pending""""# 待完成
-    IN_PROGRESS =""""in_progress""""# 进行中
-    COMPLETED =""""completed""""# 已完成
-    SKIPPED =""""skipped""""# 已跳过
+class TaskStatus(str, enum.Enum):"""""""任务状态"""""""PENDING ="""pending"""# 待完成
+    IN_PROGRESS ="""in_progress"""# 进行中
+    COMPLETED ="""completed"""# 已完成
+    SKIPPED ="""skipped"""# 已跳过
 
-class StudyPlan(Base):"""""""""学习计划模型"""""""""__tablename__ =""""study_plans""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey(""""users.id", ondelete="CASCADE"), nullable=False, index=True)
+class StudyPlan(Base):"""""""学习计划模型"""""""__tablename__ ="""study_plans"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("""users.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # 阶段信息
     phase = Column(SQLEnum(PlanPhase), default=PlanPhase.FOUNDATION, nullable=False)
@@ -70,8 +70,8 @@ class StudyPlan(Base):"""""""""学习计划模型"""""""""__tablename__ =""""stu
         }
 
 class PlanTask(Base):
-    """"""计划任务模型"""""""""__tablename__ =""""plan_tasks""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    plan_id = Column(UUID(as_uuid=True), ForeignKey(""""study_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    """""计划任务模型"""""""__tablename__ ="""plan_tasks"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    plan_id = Column(UUID(as_uuid=True), ForeignKey("""study_plans.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # 任务信息
     type = Column(SQLEnum(TaskType), default=TaskType.REVIEW, nullable=False)

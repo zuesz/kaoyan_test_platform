@@ -8,20 +8,20 @@ import enum
 from app.core.database import Base
 
 class QuestionType(str, enum.Enum):
-    """"""题目类型"""""""""CHOICE =""""choice""""# 单选题
-    MULTI_CHOICE =""""multi_choice""""# 多选题
-    TRUE_FALSE =""""true_false""""# 判断题
-    FILL_BLANK =""""fill_blank""""# 填空题
-    SHORT_ANSWER =""""short_answer""""# 简答题
-    CALCULATION =""""calculation""""# 计算题
-    CASE_ANALYSIS =""""case_analysis""""# 案例分析题
+    """""题目类型"""""""CHOICE ="""choice"""# 单选题
+    MULTI_CHOICE ="""multi_choice"""# 多选题
+    TRUE_FALSE ="""true_false"""# 判断题
+    FILL_BLANK ="""fill_blank"""# 填空题
+    SHORT_ANSWER ="""short_answer"""# 简答题
+    CALCULATION ="""calculation"""# 计算题
+    CASE_ANALYSIS ="""case_analysis"""# 案例分析题
 
-class Difficulty(str, enum.Enum):"""""""""难度等级"""""""""EASY =""""easy""""# 简单
-    MEDIUM =""""medium""""# 中等
-    HARD =""""hard""""# 困难
+class Difficulty(str, enum.Enum):"""""""难度等级"""""""EASY ="""easy"""# 简单
+    MEDIUM ="""medium"""# 中等
+    HARD ="""hard"""# 困难
 
-class KnowledgePoint(Base):"""""""""知识点模型"""""""""__tablename__ =""""knowledge_points""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    subject_id = Column(UUID(as_uuid=True), ForeignKey(""""subjects.id", ondelete="CASCADE"), nullable=False, index=True)
+class KnowledgePoint(Base):"""""""知识点模型"""""""__tablename__ ="""knowledge_points"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    subject_id = Column(UUID(as_uuid=True), ForeignKey("""subjects.id", ondelete="CASCADE"), nullable=False, index=True)
     parent_id = Column(UUID(as_uuid=True), ForeignKey("knowledge_points.id", ondelete="SET NULL"), nullable=True)
     
     code = Column(String(50), nullable=True, index=True)  # 知识点代码
@@ -56,8 +56,8 @@ class KnowledgePoint(Base):"""""""""知识点模型"""""""""__tablename__ =""""k
         }
 
 class Question(Base):
-    """"""题目模型"""""""""__tablename__ =""""questions""""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    subject_id = Column(UUID(as_uuid=True), ForeignKey(""""subjects.id", ondelete="CASCADE"), nullable=False, index=True)
+    """""题目模型"""""""__tablename__ ="""questions"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    subject_id = Column(UUID(as_uuid=True), ForeignKey("""subjects.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # 题目基本信息
     type = Column(SQLEnum(QuestionType), nullable=False, index=True)
@@ -68,14 +68,14 @@ class Question(Base):
     options = Column(JSONB, default=list)  # [{"key": "A", "text": "选项内容", "media": null}]
     
     # 正确答案
-    correct_answer = Column(String(500), nullable=False)  # 单选"A"多选"A,B,C"填空"答案文本""""correct_answer_media = Column(JSONB, default=list)  # 答案图片如公式图形
+    correct_answer = Column(String(500), nullable=False)  # 单选"A"多选"A,B,C"填空"答案文本"""correct_answer_media = Column(JSONB, default=list)  # 答案图片如公式图形
     
     # 解析
     analysis = Column(Text, nullable=True)  # 题目解析
     analysis_media = Column(JSONB, default=list)  # 解析媒体
     
     # 知识点关联多知识点支持
-    knowledge_point_ids = Column(JSONB, default=list)  # [""""uuid1", "uuid2"]
+    knowledge_point_ids = Column(JSONB, default=list)  # ["""uuid1", "uuid2"]
     primary_kp_id = Column(UUID(as_uuid=True), nullable=True)  # 主知识点
     kp_weights = Column(JSONB, default=dict)  # {"uuid1": 0.6, "uuid2": 0.3, "uuid3": 0.1}
     
