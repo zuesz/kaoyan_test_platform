@@ -1,3 +1,4 @@
+"""Subject and selection models."""
 from sqlalchemy import Column, String, Integer, Boolean, ForeignKey, Enum as SQLEnum, Text, DateTime
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
@@ -7,32 +8,62 @@ import enum
 
 from app.core.database import Base
 
+
 class MajorCategory(str, enum.Enum):
-    """""专业门类"""""""PHILOSOPHY ="""01_哲学"""ECONOMICS ="""02_经济学"""LAW ="""03_法学"""EDUCATION ="""04_教育学"""LITERATURE ="""05_文学"""HISTORY ="""06_历史学"""SCIENCE ="""07_理学"""ENGINEERING ="""08_工学"""AGRICULTURE ="""09_农学"""MEDICINE ="""10_医学"""MILITARY ="""11_军事学"""MANAGEMENT ="""12_管理学"""ARTS ="""13_艺术学"""class EnglishType(str, enum.Enum):"""""""英语类型"""""""ENGLISH_1 ="""english_1"""# 英语一
-    ENGLISH_2 ="""english_2"""# 英语二
+    """Major category enumeration."""
+    PHILOSOPHY = "01_philosophy"
+    ECONOMICS = "02_economics"
+    LAW = "03_law"
+    EDUCATION = "04_education"
+    LITERATURE = "05_literature"
+    HISTORY = "06_history"
+    SCIENCE = "07_science"
+    ENGINEERING = "08_engineering"
+    AGRICULTURE = "09_agriculture"
+    MEDICINE = "10_medicine"
+    MILITARY = "11_military"
+    MANAGEMENT = "12_management"
+    ARTS = "13_arts"
 
-class MathType(str, enum.Enum):"""""""数学类型"""""""MATH_1 ="""math_1"""# 数学一
-    MATH_2 ="""math_2"""# 数学二
-    MATH_3 ="""math_3"""# 数学三
-    NO_MATH ="""no_math"""# 不考数学
 
-class Subject(Base):"""""""科目模型"""""""__tablename__ ="""subjects"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    code = Column(String(50), unique=True, nullable=False, index=True)  # 科目代码politics, math_1, english_1, 408
-    name = Column(String(100), nullable=False)  # 科目名称政治数学一英语一计算机学科专业基础
-    category = Column(String(50), nullable=True)  # 科目分类公共课统考专业课自命题专业课
-    total_score = Column(Integer, default=100)  # 总分
-    duration = Column(Integer, default=180)  # 考试时长分钟
-    description = Column(Text, nullable=True)  # 科目说明
-    exam_structure = Column(JSONB, default=dict)  # 考试结构题型分布分值
+class EnglishType(str, enum.Enum):
+    """English type enumeration."""
+    ENGLISH_1 = "english_1"
+    ENGLISH_2 = "english_2"
+
+
+class MathType(str, enum.Enum):
+    """Math type enumeration."""
+    MATH_1 = "math_1"
+    MATH_2 = "math_2"
+    MATH_3 = "math_3"
+    NO_MATH = "no_math"
+
+
+class Subject(Base):
+    """Subject model."""
+    __tablename__ = "subjects"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    code = Column(String(50), unique=True, nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    category = Column(String(50), nullable=True)
+    total_score = Column(Integer, default=100)
+    duration = Column(Integer, default=180)
+    description = Column(Text, nullable=True)
+    exam_structure = Column(JSONB, default=dict)
     created_at = Column(DateTime, default=datetime.utcnow)
-    
+
     # Relationships
-    knowledge_points = relationship("""KnowledgePoint", back_populates="subject", cascade="all, delete-orphan")
+    knowledge_points = relationship("KnowledgePoint", back_populates="subject", cascade="all, delete-orphan")
     questions = relationship("Question", back_populates="subject", cascade="all, delete-orphan")
-    
+
     def __repr__(self):
-        return f"<Subject {self.code}: {self.name}>"""def to_dict(self):
-        return {"""id": str(self.id),
+        return f"<Subject {self.code}: {self.name}>"
+
+    def to_dict(self):
+        return {
+            "id": str(self.id),
             "code": self.code,
             "name": self.name,
             "category": self.category,
@@ -42,27 +73,31 @@ class Subject(Base):"""""""科目模型"""""""__tablename__ ="""subjects"""id = 
             "exam_structure": self.exam_structure,
         }
 
+
 class SubjectSelection(Base):
-    """""用户科目组合选择"""""""__tablename__ ="""subject_selections"""id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("""users.id", ondelete="CASCADE"), nullable=False, index=True)
-    
-    # 统考科目
-    politics = Column(Boolean, default=True)  # 政治必考
+    """User subject selection model."""
+    __tablename__ = "subject_selections"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    # Unified exam subjects
+    politics = Column(Boolean, default=True)
     english_type = Column(SQLEnum(EnglishType), default=EnglishType.ENGLISH_1)
     math_type = Column(SQLEnum(MathType), default=MathType.MATH_1)
-    
-    # 专业课
-    major_category = Column(SQLEnum(MajorCategory), nullable=True)  # 专业门类
-    major_code = Column(String(50), nullable=True)  # 专业代码如 0812 计算机科学与技术
-    unified_exam_code = Column(String(50), nullable=True)  # 统考科目代码如 408
-    self_defined_exam = Column(String(100), nullable=True)  # 自命题专业课名称
-    
+
+    # Major subjects
+    major_category = Column(SQLEnum(MajorCategory), nullable=True)
+    major_code = Column(String(50), nullable=True)
+    unified_exam_code = Column(String(50), nullable=True)
+    self_defined_exam = Column(String(100), nullable=True)
+
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
+
     # Relationships
     user = relationship("User", back_populates="subject_selection")
-    
+
     def to_dict(self):
         return {
             "id": str(self.id),
