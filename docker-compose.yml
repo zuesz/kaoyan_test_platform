@@ -1,0 +1,93 @@
+services:
+  # ===== PostgreSQL 数据库 =====
+  postgres:
+    image: postgres:16-alpine
+    container_name: kaoyan_postgres
+    environment:
+      POSTGRES_USER: kaoyan
+      POSTGRES_PASSWORD: kaoyan2026
+      POSTGRES_DB: kaoyan_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kaoyan -d kaoyan_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===== Redis 缓存 =====
+  redis:
+    image: redis:7-alpine
+    container_name: kaoyan_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --requirepass kaoyan2026 --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "kaoyan2026", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===== FastAPI 后端 =====
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: kaoyan_api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://kaoyan:kaoyan2026@postgres:5432/kaoyan_db
+      REDIS_URL: redis://:kaoyan2026@redis:6379/0
+      CELERY_BROKER_URL: redis://:kaoyan2026@redis:6379/1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./server:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ===== Celery Worker =====
+  celery_worker:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: kaoyan_celery_worker
+    environment:
+      DATABASE_URL: postgresql+asyncpg://kaoyan:kaoyan2026@postgres:5432/kaoyan_db
+      REDIS_URL: redis://:kaoyan2026@redis:6379/0
+      CELERY_BROKER_URL: redis://:kaoyan2026@redis:6379/1
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./server:/app
+    command: celery -A app.tasks worker --loglevel=info --concurrency=4
+
+  # ===== Celery Beat (定时任务) =====
+  celery_beat:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: kaoyan_celery_beat
+    environment:
+      DATABASE_URL: postgresql+asyncpg://kaoyan:kaoyan2026@postgres:5432/kaoyan_db
+      REDIS_URL: redis://:kaoyan2026@redis:6379/0
+      CELERY_BROKER_URL: redis://:kaoyan2026@redis:6379/1
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./server:/app
+    command: celery -A app.tasks beat --loglevel=info
+
+volumes:
+  postgres_data:
+  redis_data:
