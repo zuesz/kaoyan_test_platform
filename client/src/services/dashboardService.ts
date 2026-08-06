@@ -47,35 +47,32 @@ export interface DashboardData {
 // 获取仪表盘数据
 export async function getDashboardData(): Promise<DashboardData> {
   const response = await api.get('/dashboard')
-  return response.data.data
+  return response.data
 }
 
 // 获取学习概览
 export async function getStudyOverview(): Promise<DashboardStats> {
   const response = await api.get('/dashboard/overview')
-  return response.data.data
+  return response.data
 }
 
 // 获取今日任务
 export async function getTodayTasks(): Promise<TodayTask[]> {
   const response = await api.get('/dashboard/tasks/today')
-  return response.data.data || []
+  return response.data || []
 }
 
 // 获取最近测试
 export async function getRecentTests(limit: number = 5): Promise<RecentTest[]> {
   const response = await api.get('/dashboard/tests/recent', { params: { limit } })
-  return response.data.data || []
-}
-    ]
-  }
+  return response.data || []
 }
 
 // 获取薄弱知识点
 export async function getWeakPoints(): Promise<WeakPoint[]> {
   try {
     const response = await api.get('/study-plans/weak-points')
-    return response.data.data || []
+    return response.data || []
   } catch (error) {
     return [
       { id: '1', name: '极限', accuracy: 55, priority: 85 },
@@ -89,7 +86,7 @@ export async function getWeakPoints(): Promise<WeakPoint[]> {
 export async function getSelectedSubjects(): Promise<string[]> {
   try {
     const response = await api.get('/subjects/selection')
-    const selection = response.data.data
+    const selection = response.data
     if (selection?.subjects) {
       return selection.subjects.map((s: any) => s.name)
     }
