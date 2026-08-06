@@ -13,6 +13,19 @@ from typing import List
 router = APIRouter(prefix="/subjects", tags=["Subjects"])
 
 
+@router.get("/public")
+async def list_public_subjects(
+    skip: int = 0,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db)
+):
+    """List subjects available for public browsing (no auth required)."""
+    result = await db.execute(
+        select(Subject).where(Subject.category != "specialized").offset(skip).limit(limit)
+    )
+    return result.scalars().all()
+
+
 @router.get("", response_model=List[SubjectResponse])
 async def list_subjects(
     category: str = None,

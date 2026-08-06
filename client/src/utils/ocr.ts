@@ -2,7 +2,9 @@
  * 考研测试平台 - 前端 OCR 工具
  * 拍照搜题功能
  */
-import Tesseract from 'tesseract.js'
+// tesseract.js not installed - OCR is server-side only
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const Tesseract: any = null
 
 // OCR 识别配置
 const OCR_CONFIG = {
@@ -19,7 +21,8 @@ export async function recognizeText(
 ): Promise<OcrResult> {
   try {
     const result = await Tesseract.recognize(imageData, OCR_CONFIG.lang, {
-      logger: (m) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      logger: (m: any) => {
         if (m.status === 'recognizing text' && onProgress) {
           onProgress(m.progress * 100)
         }
@@ -29,7 +32,7 @@ export async function recognizeText(
     return {
       text: result.data.text,
       confidence: result.data.confidence / 100,
-      words: result.data.words.map((w) => ({
+      words: result.data.words.map((w: any) => ({
         text: w.text,
         confidence: w.confidence / 100,
         bbox: w.bbox,

@@ -1,7 +1,7 @@
 """Question management API endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.core.database import get_db
 from app.core.security import get_current_active_user
@@ -12,6 +12,75 @@ from app.schemas.question import QuestionCreate, QuestionResponse, KnowledgePoin
 from typing import List, Optional
 
 router = APIRouter(prefix="/questions", tags=["Questions"])
+
+
+@router.get("/random", response_model=List[QuestionResponse])
+async def get_random_questions(
+    subject_id: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    count: int = 5,
+    db: AsyncSession = Depends(get_db)
+):
+    """Get random questions, optionally filtered by subject and difficulty."""
+    query = select(Question).where(Question.is_active == True)
+    if subject_id:
+        query = query.where(Question.subject_id == subject_id)
+    if difficulty:
+        query = query.where(Question.difficulty == difficulty)
+    # Works on both SQLite and PostgreSQL
+    query = query.order_by(func.random()).limit(count)
+    result = await db.execute(query)
+    return result.scalars().all()
+
+
+@router.get("/stats")
+async def get_question_stats(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get question statistics for the current user."""
+    from sqlalchemy import func, case
+    result = await db.execute(select(Question))
+    questions = result.scalars().all()
+    total = len(questions)
+    by_difficulty = {"easy": 0, "medium": 0, "hard": 0}
+    mastered = 0
+    for q in questions:
+        d = q.difficulty or "medium"
+        if d in by_difficulty:
+            by_difficulty[d] += 1
+        if q.is_master:
+            mastered += 1
+    return {"total": total, "by_difficulty": by_difficulty, "mastered": mastered}
+
+
+@router.get("/knowledge-points/stats")
+async def get_knowledge_point_stats(
+    subject_id: Optional[str] = None,
+    db: AsyncSession = Depends(get_db)
+):
+    """Get statistics per knowledge point."""
+    from sqlalchemy import func, case
+    result = await db.execute(select(KnowledgePoint))
+    kps = result.scalars().all()
+    stats = []
+    for kp in kps:
+        if subject_id and kp.subject_id != subject_id:
+            continue
+        kp_result = await db.execute(
+            select(Question).where(Question.knowledge_point_id == kp.id)
+        )
+        q_list = kp_result.scalars().all()
+        q_count = len(q_list)
+        mastered = sum(1 for q in q_list if q.is_master)
+        mastery_rate = (mastered / q_count * 100) if q_count > 0 else 0.0
+        stats.append({
+            "id": kp.id,
+            "name": kp.name,
+            "question_count": q_count,
+            "mastery_rate": round(mastery_rate, 1)
+        })
+    return stats
 
 
 @router.get("", response_model=List[QuestionResponse])

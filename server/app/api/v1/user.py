@@ -1,12 +1,15 @@
 """User management API endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.core.database import get_db
 from app.core.security import get_current_active_user
 from app.api.deps import get_current_admin_user
 from app.models.user import User
+from app.models.test import TestSession
+from app.models.study_plan import StudyPlan, PlanTask
+from app.models.error_question import ErrorQuestion
 from app.schemas.user import UserResponse, UserUpdate
 from typing import List
 
@@ -19,6 +22,77 @@ async def get_current_user_info(
 ):
     """Get current user information."""
     return current_user
+
+
+@router.get("/me/stats")
+async def get_my_stats(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get statistics for the current user."""
+    uid = str(current_user.id)
+    # Test sessions
+    test_res = await db.execute(select(func.count(TestSession.id)).where(TestSession.user_id == uid))
+    total_tests = test_res.scalar() or 0
+    test_score_res = await db.execute(
+        select(func.avg(TestSession.score))
+        .where(TestSession.user_id == uid)
+    )
+    avg_score = round(test_score_res.scalar() or 0, 1)
+    # Study plans
+    plan_res = await db.execute(select(func.count(StudyPlan.id)).where(StudyPlan.user_id == uid))
+    total_plans = plan_res.scalar() or 0
+    # Tasks completed
+    task_res = await db.execute(
+        select(func.count(PlanTask.id))
+        .join(StudyPlan, PlanTask.study_plan_id == StudyPlan.id)
+        .where(StudyPlan.user_id == uid, PlanTask.status == "completed")
+    )
+    tasks_completed = task_res.scalar() or 0
+    # Error questions
+    eq_res = await db.execute(select(func.count(ErrorQuestion.id)).where(ErrorQuestion.user_id == uid))
+    total_errors = eq_res.scalar() or 0
+    return {
+        "total_tests": total_tests,
+        "avg_score": avg_score,
+        "total_plans": total_plans,
+        "tasks_completed": tasks_completed,
+        "total_error_questions": total_errors
+    }
+
+
+# User settings are stored in profile fields (nickname/avatar); no separate model needed yet.
+# GET/PUT /users/me/settings returns current user profile as settings.
+@router.get("/me/settings")
+async def get_my_settings(
+    current_user: User = Depends(get_current_active_user)
+):
+    """Get current user settings (profile-based)."""
+    return {
+        "nickname": current_user.nickname,
+        "avatar": current_user.avatar,
+        "email": current_user.email,
+        "role": current_user.role,
+    }
+
+
+@router.put("/me/settings")
+async def update_my_settings(
+    settings_data: dict,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Update current user settings."""
+    if "nickname" in settings_data:
+        current_user.nickname = settings_data["nickname"]
+    if "avatar" in settings_data:
+        current_user.avatar = settings_data["avatar"]
+    await db.commit()
+    await db.refresh(current_user)
+    return {
+        "nickname": current_user.nickname,
+        "avatar": current_user.avatar,
+    }
 
 
 @router.put("/me", response_model=UserResponse)
