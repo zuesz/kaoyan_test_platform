@@ -14,7 +14,7 @@ from app.models.question import Question
 from app.models.subject import KnowledgePoint
 from app.models.error_question import ErrorQuestion, MasteryLevel
 from typing import List, Optional
-from datetime import datetime, date as date_type
+from datetime import datetime, date as date_type, timedelta
 import random
 import uuid
 
@@ -184,7 +184,7 @@ async def generate_study_plan(
             task_type = random.choice(task_types)
             title = random.choice(TASK_TYPE_TITLES[task_type])
             scheduled_date = datetime.combine(
-                params.start_date + date_type(days=day_index), datetime.min.time()
+                params.start_date + timedelta(days=day_index), datetime.min.time()
             )
             # Assign random knowledge_point_ids (max 3)
             selected_kps = random.sample(kp_ids, min(len(kp_ids), 3)) if kp_ids else None
