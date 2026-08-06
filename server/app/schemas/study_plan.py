@@ -4,64 +4,73 @@ from typing import Optional, List
 from datetime import datetime
 
 
-class StudyPlanCreate(BaseModel):
-    """Schema for study plan creation."""
-    subject_id: str
+class PlanTaskBase(BaseModel):
+    """Base plan task schema."""
     title: str
-    target_score: Optional[float] = 70.0
-    daily_hours: float = 3.0
+    type: str = "practice"
     description: Optional[str] = None
-    start_date: Optional[datetime] = None
-    end_date: Optional[datetime] = None
+    knowledge_point_ids: Optional[List[str]] = None
+    resource_url: Optional[str] = None
+    scheduled_date: Optional[datetime] = None
+    expected_duration: Optional[int] = None
+    priority: int = 3
+    day_index: int = 0
 
 
-class StudyPlanResponse(BaseModel):
-    """Schema for study plan response."""
+class PlanTaskCreate(PlanTaskBase):
+    """Schema for plan task creation."""
+    study_plan_id: str
+    subject_id: Optional[str] = None
+
+
+class PlanTaskResponse(PlanTaskBase):
+    """Schema for plan task response."""
     id: str
-    user_id: str
-    subject_id: str
-    title: str
-    target_score: float
-    daily_hours: float
-    progress: float
-    description: Optional[str] = None
-    start_date: Optional[datetime] = None
-    end_date: Optional[datetime] = None
+    study_plan_id: str
+    subject_id: Optional[str] = None
     status: str
+    completed_date: Optional[datetime] = None
+    actual_duration: Optional[int] = None
+    notes: Optional[str] = None
+    hours: float = 0.0
     created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
 
 
-class PlanTaskCreate(BaseModel):
-    """Schema for plan task creation."""
-    study_plan_id: str
-    subject_id: Optional[str] = None
+class StudyPlanBase(BaseModel):
+    """Base study plan schema."""
     title: str
-    task_type: str = "review"
+    subject_id: Optional[str] = None
+    target_score: float = 70.0
+    daily_hours: float = 4.0
     description: Optional[str] = None
-    knowledge_point_ids: Optional[List[str]] = None
-    scheduled_date: Optional[datetime] = None
-    expected_duration: Optional[int] = None
-    priority: int = 3
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
 
 
-class PlanTaskResponse(BaseModel):
-    """Schema for plan task response."""
+class StudyPlanCreate(StudyPlanBase):
+    """Schema for study plan creation."""
+    phase: str = "basic"
+
+
+class StudyPlanResponse(StudyPlanBase):
+    """Schema for study plan response."""
     id: str
-    study_plan_id: str
-    subject_id: Optional[str] = None
-    title: str
-    task_type: str
-    description: Optional[str] = None
+    user_id: str
+    phase: str
+    phase_name: str = ""
     status: str
-    scheduled_date: Optional[datetime] = None
-    expected_duration: Optional[int] = None
-    actual_duration: Optional[int] = None
-    priority: int
+    target_date: Optional[datetime] = None
+    progress: float = 0.0
+    total_tasks: int = 0
+    completed_tasks: int = 0
+    total_days: int = 0
+    completed_days: int = 0
+    tasks: List[PlanTaskResponse] = []
     created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

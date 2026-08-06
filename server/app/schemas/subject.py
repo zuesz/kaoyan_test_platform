@@ -1,6 +1,6 @@
 """Subject schemas for request/response validation."""
-from pydantic import BaseModel
-from typing import Optional, Dict, Any, List
+from pydantic import BaseModel, Field, computed_field
+from typing import Optional, List
 from datetime import datetime
 
 
@@ -32,14 +32,21 @@ class SubjectResponse(BaseModel):
     year: Optional[int] = None
     exam_type: Optional[str] = None
     total_score: int
-    pass_score: int
-    weight: int
-    is_active: bool
+    pass_score: int = 60
+    weight: int = 100
+    is_active: bool = True
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
+    # Alias: 'score' is the name the frontend uses; 'total_score' is the DB column
+    @computed_field
+    @property
+    def score(self) -> int:
+        return self.total_score
+
     class Config:
         from_attributes = True
+        populate_by_name = True
 
 
 class KnowledgePointBase(BaseModel):

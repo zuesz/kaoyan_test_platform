@@ -1,5 +1,5 @@
 """Question schemas for request/response validation."""
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
@@ -36,7 +36,7 @@ class KnowledgePointResponse(KnowledgePointBase):
 class QuestionCreate(BaseModel):
     """Schema for question creation (request)."""
     subject_id: str
-    content: str
+    content: str = Field(alias="stem")
     question_type: str
     difficulty: str = "medium"
     options: Optional[Dict[str, str]] = None
@@ -46,16 +46,19 @@ class QuestionCreate(BaseModel):
     source: Optional[str] = None
     year: Optional[int] = None
 
+    class Config:
+        populate_by_name = True
+
 
 class QuestionResponse(BaseModel):
     """Schema for question response (matches Question model)."""
     id: str
     subject_id: str
-    content: str
+    content: str = Field(alias="stem")   # frontend uses 'stem'
     type: str
     difficulty: str
     options: Optional[Dict[str, str]] = None
-    answer: str
+    answer: str = Field(alias="correct_answer")
     analysis: Optional[str] = None
     knowledge_point_id: Optional[str] = None
     source: Optional[str] = None
@@ -69,3 +72,4 @@ class QuestionResponse(BaseModel):
 
     class Config:
         from_attributes = True
+        populate_by_name = True
