@@ -1,7 +1,7 @@
 """Study plan management API endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, case
 
 from app.core.database import get_db
 from app.core.security import get_current_active_user
@@ -10,8 +10,15 @@ from app.models.study_plan import StudyPlan, PlanTask
 from app.schemas.study_plan import (
     StudyPlanCreate, PlanTaskCreate
 )
-from typing import List
-from datetime import datetime
+from app.models.question import Question
+from app.models.subject import KnowledgePoint
+from app.models.error_question import ErrorQuestion, MasteryLevel
+from typing import List, Optional
+from datetime import datetime, date as date_type
+import random
+import uuid
+
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/study-plans", tags=["Study Plans"])
 
@@ -109,6 +116,154 @@ async def get_active_plan(
     tasks = tasks_result.scalars().all()
 
     return _build_plan_response(plan, list(tasks))
+
+
+class StudyPlanGenerateParams(BaseModel):
+    """Parameters for auto-generating a study plan."""
+    subject_id: str
+    target_score: float = 70.0
+    start_date: date_type
+    end_date: date_type
+    daily_hours: float = 4.0
+    phase: str = "basic"
+
+
+TASK_TYPE_TITLES = {
+    "practice": ["专项练习", "巩固练习", "强化训练", "综合练习"],
+    "review": ["知识点回顾", "章节复习", "概念梳理", "重点复习"],
+    "error_review": ["错题回顾", "易错点突破", "错误分析", "错题重做"],
+}
+
+
+@router.post("/generate", status_code=status.HTTP_201_CREATED)
+async def generate_study_plan(
+    params: StudyPlanGenerateParams,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Auto-generate a study plan with daily tasks."""
+    total_days = (params.end_date - params.start_date).days + 1
+
+    # Fetch distinct knowledge_point_ids from questions for the subject
+    kp_result = await db.execute(
+        select(Question.knowledge_point_id)
+        .where(
+            Question.subject_id == params.subject_id,
+            Question.knowledge_point_id.isnot(None),
+            Question.is_active == True,
+        )
+        .distinct()
+    )
+    kp_ids = [row[0] for row in kp_result.fetchall()]
+
+    # Create the plan
+    plan = StudyPlan(
+        user_id=str(current_user.id),
+        subject_id=params.subject_id,
+        name=f"{params.phase}阶段学习计划",
+        target_score=params.target_score,
+        daily_hours=params.daily_hours,
+        phase=params.phase,
+        start_date=datetime.combine(params.start_date, datetime.min.time()),
+        end_date=datetime.combine(params.end_date, datetime.min.time()),
+        status="active",
+        total_tasks=0,
+        completed_tasks=0,
+        progress=0.0,
+    )
+    db.add(plan)
+    await db.flush()
+
+    tasks_to_add = []
+    task_types = list(TASK_TYPE_TITLES.keys())
+
+    for day_index in range(total_days):
+        # Generate 1-2 tasks per day
+        num_tasks = random.randint(1, 2)
+        for _ in range(num_tasks):
+            task_type = random.choice(task_types)
+            title = random.choice(TASK_TYPE_TITLES[task_type])
+            scheduled_date = datetime.combine(
+                params.start_date + date_type(days=day_index), datetime.min.time()
+            )
+            # Assign random knowledge_point_ids (max 3)
+            selected_kps = random.sample(kp_ids, min(len(kp_ids), 3)) if kp_ids else None
+            task = PlanTask(
+                study_plan_id=plan.id,
+                type=task_type,
+                title=title,
+                description=f"第{day_index + 1}天 {title}",
+                scheduled_date=scheduled_date,
+                expected_duration=int(params.daily_hours * 60 / num_tasks),
+                priority=random.randint(1, 5),
+                day_index=day_index,
+                knowledge_point_ids=selected_kps,
+                status="pending",
+            )
+            tasks_to_add.append(task)
+
+    db.add_all(tasks_to_add)
+    plan.total_tasks = len(tasks_to_add)
+    await db.commit()
+
+    # Refresh to get created_at/updated_at
+    await db.refresh(plan)
+    return _build_plan_response(plan, tasks_to_add)
+
+
+@router.get("/weak-points")
+async def get_weak_points(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get weak knowledge points for the current user."""
+    # Count correct (mastered) and wrong per knowledge_point_id
+    result = await db.execute(
+        select(
+            Question.knowledge_point_id,
+            func.sum(
+                case((ErrorQuestion.is_mastered == MasteryLevel.MASTERED.value, 1), else_=0)
+            ).label("correct"),
+            func.sum(
+                case((ErrorQuestion.is_mastered != MasteryLevel.MASTERED.value, 1), else_=0)
+            ).label("wrong"),
+        )
+        .join(Question, Question.id == ErrorQuestion.question_id)
+        .where(
+            ErrorQuestion.user_id == str(current_user.id),
+            Question.knowledge_point_id.isnot(None),
+        )
+        .group_by(Question.knowledge_point_id)
+    )
+    rows = result.all()
+
+    if not rows:
+        return []
+
+    # Fetch knowledge point names
+    kp_ids = [row[0] for row in rows]
+    kp_result = await db.execute(
+        select(KnowledgePoint).where(KnowledgePoint.id.in_(kp_ids))
+    )
+    kp_map = {kp.id: kp.name for kp in kp_result.scalars().all()}
+
+    weak_points = []
+    for kp_id, correct, wrong in rows:
+        total = (correct or 0) + (wrong or 0)
+        if total == 0:
+            continue
+        accuracy = correct / total
+        priority = round((1 - accuracy) * 100, 1)
+        weak_points.append({
+            "id": kp_id,
+            "name": kp_map.get(kp_id, f"知识点{kp_id[:8]}"),
+            "accuracy": round(accuracy, 3),
+            "priority": priority,
+        })
+
+    # Sort by priority descending
+    weak_points.sort(key=lambda x: x["priority"], reverse=True)
+    return weak_points
 
 
 @router.get("")

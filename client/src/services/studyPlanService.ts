@@ -87,16 +87,20 @@ export async function getPlanDetail(planId: string): Promise<StudyPlan> {
 
 // 更新任务状态
 export async function updateTaskStatus(
+  planId: string,
   taskId: string,
   status: TaskStatus
 ): Promise<DailyTask> {
-  const response = await api.patch(`/study-plans/tasks/${taskId}`, { status })
+  const response = await api.patch(`/study-plans/${planId}/tasks/${taskId}`, { status })
   return response.data.data
 }
 
 // 完成单个任务
-export async function completeTask(taskId: string): Promise<DailyTask> {
-  const response = await api.post(`/study-plans/tasks/${taskId}/complete`)
+export async function completeTask(
+  planId: string,
+  taskId: string
+): Promise<DailyTask> {
+  const response = await api.post(`/study-plans/${planId}/tasks/${taskId}/complete`)
   return response.data.data
 }
 
