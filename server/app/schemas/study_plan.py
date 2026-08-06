@@ -1,37 +1,35 @@
 """Study plan schemas for request/response validation."""
 from pydantic import BaseModel
-from typing import Optional, List, Dict, Any
+from typing import Optional, List
 from datetime import datetime
 
 
-class StudyPlanBase(BaseModel):
-    """Base study plan schema."""
-    name: str
-    description: Optional[str] = None
-    phase: str = "basic"
-    target_date: Optional[datetime] = None
-    daily_hours: float = 4.0
-
-
-class StudyPlanCreate(StudyPlanBase):
+class StudyPlanCreate(BaseModel):
     """Schema for study plan creation."""
-    pass
+    subject_id: str
+    title: str
+    target_score: Optional[float] = 70.0
+    daily_hours: float = 3.0
+    description: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
 
 
 class StudyPlanResponse(BaseModel):
     """Schema for study plan response."""
     id: str
     user_id: str
-    name: str
-    description: Optional[str] = None
-    phase: str
-    target_date: Optional[datetime] = None
+    subject_id: str
+    title: str
+    target_score: float
     daily_hours: float
-    progress: int
-    completed_tasks: int
-    total_tasks: int
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
+    progress: float
+    description: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    status: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
@@ -39,11 +37,12 @@ class StudyPlanResponse(BaseModel):
 
 class PlanTaskCreate(BaseModel):
     """Schema for plan task creation."""
-    type: str
+    study_plan_id: str
+    subject_id: Optional[str] = None
     title: str
+    task_type: str = "review"
     description: Optional[str] = None
     knowledge_point_ids: Optional[List[str]] = None
-    resource_url: Optional[str] = None
     scheduled_date: Optional[datetime] = None
     expected_duration: Optional[int] = None
     priority: int = 3
@@ -54,14 +53,15 @@ class PlanTaskResponse(BaseModel):
     id: str
     study_plan_id: str
     subject_id: Optional[str] = None
-    type: str
     title: str
+    task_type: str
     description: Optional[str] = None
     status: str
     scheduled_date: Optional[datetime] = None
-    priority: int
     expected_duration: Optional[int] = None
     actual_duration: Optional[int] = None
+    priority: int
+    created_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

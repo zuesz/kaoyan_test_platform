@@ -4,46 +4,6 @@ from typing import Optional, List, Dict, Any
 from datetime import datetime
 
 
-class QuestionBase(BaseModel):
-    """Base question schema."""
-    type: str
-    difficulty: str = "medium"
-    content: str
-    options: Optional[List[Dict[str, Any]]] = None
-    answer: str
-    analysis: Optional[str] = None
-    point_value: int = 5
-
-
-class QuestionCreate(QuestionBase):
-    """Schema for question creation."""
-    subject_id: str
-    knowledge_point_id: Optional[str] = None
-    source: Optional[str] = None
-    year: Optional[int] = None
-
-
-class QuestionResponse(BaseModel):
-    """Schema for question response."""
-    id: str
-    subject_id: str
-    knowledge_point_id: Optional[str] = None
-    type: str
-    difficulty: str
-    content: str
-    options: Optional[List[Dict[str, Any]]] = None
-    answer: str
-    analysis: Optional[str] = None
-    point_value: int
-    source: Optional[str] = None
-    year: Optional[int] = None
-    usage_count: int = 0
-    correct_rate: Optional[float] = None
-
-    class Config:
-        from_attributes = True
-
-
 class KnowledgePointBase(BaseModel):
     """Base knowledge point schema."""
     code: Optional[str] = None
@@ -59,17 +19,53 @@ class KnowledgePointCreate(KnowledgePointBase):
     parent_id: Optional[str] = None
 
 
-class KnowledgePointResponse(BaseModel):
+class KnowledgePointResponse(KnowledgePointBase):
     """Schema for knowledge point response."""
     id: str
     subject_id: str
     parent_id: Optional[str] = None
-    code: Optional[str] = None
-    name: str
-    level: int
-    weight: float
-    description: Optional[str] = None
+    is_active: bool = True
+    importance: int = 1
+    frequency: int = 0
     created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class QuestionCreate(BaseModel):
+    """Schema for question creation (request)."""
+    subject_id: str
+    content: str
+    question_type: str
+    difficulty: str = "medium"
+    options: Optional[Dict[str, str]] = None
+    correct_answer: str
+    analysis: Optional[str] = None
+    knowledge_point_id: Optional[str] = None
+    source: Optional[str] = None
+    year: Optional[int] = None
+
+
+class QuestionResponse(BaseModel):
+    """Schema for question response (matches Question model)."""
+    id: str
+    subject_id: str
+    content: str
+    type: str
+    difficulty: str
+    options: Optional[Dict[str, str]] = None
+    answer: str
+    analysis: Optional[str] = None
+    knowledge_point_id: Optional[str] = None
+    source: Optional[str] = None
+    year: Optional[int] = None
+    correct_count: int = 0
+    wrong_count: int = 0
+    is_master: bool = False
+    is_active: bool = True
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

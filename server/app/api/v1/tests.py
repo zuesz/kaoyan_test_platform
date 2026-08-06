@@ -7,7 +7,7 @@ from datetime import datetime
 from app.core.database import get_db
 from app.core.security import get_current_active_user
 from app.models.user import User
-from app.models.test import TestSession, TestAnswer, TestStatus, AnswerType
+from app.models.test import TestSession, TestAnswer, TestStatus, TestMode
 from app.schemas.test import TestSessionCreate, TestSessionResponse, TestAnswerCreate, TestAnswerResponse
 from typing import List
 

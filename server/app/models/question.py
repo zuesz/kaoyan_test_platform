@@ -1,6 +1,5 @@
-"""Question and knowledge point models."""
-from sqlalchemy import Column, String, Integer, ForeignKey, Enum as SQLEnum, Text, Float, Boolean, DateTime
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+"""Question model for exam questions."""
+from sqlalchemy import Column, String, Text, Integer, Boolean, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import uuid
@@ -11,99 +10,54 @@ from app.core.database import Base
 
 class QuestionType(str, enum.Enum):
     """Question type enumeration."""
-    CHOICE = "choice"
-    MULTI_CHOICE = "multi_choice"
+    SINGLE_CHOICE = "single_choice"
+    MULTIPLE_CHOICE = "multiple_choice"
     TRUE_FALSE = "true_false"
-    FILL_BLANK = "fill_blank"
+    BLANK = "blank"
     SHORT_ANSWER = "short_answer"
-    CALCULATION = "calculation"
-    CASE_ANALYSIS = "case_analysis"
+    ESSAY = "essay"
 
 
 class Difficulty(str, enum.Enum):
-    """Difficulty level enumeration."""
+    """Question difficulty enumeration."""
     EASY = "easy"
     MEDIUM = "medium"
     HARD = "hard"
-
-
-class KnowledgePoint(Base):
-    """Knowledge point model."""
-    __tablename__ = "knowledge_points"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    subject_id = Column(UUID(as_uuid=True), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
-    parent_id = Column(UUID(as_uuid=True), ForeignKey("knowledge_points.id", ondelete="SET NULL"), nullable=True)
-
-    code = Column(String(50), nullable=True, index=True)
-    name = Column(String(200), nullable=False)
-    level = Column(Integer, default=1)
-    weight = Column(Float, default=1.0)
-    description = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-
-    # Relationships
-    subject = relationship("Subject", back_populates="knowledge_points")
-    questions = relationship("Question", back_populates="knowledge_point")
-
-    def __repr__(self):
-        return f"<KnowledgePoint {self.code}: {self.name}>"
 
 
 class Question(Base):
     """Question model."""
     __tablename__ = "questions"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    subject_id = Column(UUID(as_uuid=True), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
-    knowledge_point_id = Column(UUID(as_uuid=True), ForeignKey("knowledge_points.id", ondelete="SET NULL"), nullable=True, index=True)
-
-    type = Column(SQLEnum(QuestionType), nullable=False)
-    difficulty = Column(SQLEnum(Difficulty), default=Difficulty.MEDIUM, nullable=False)
-
-    # Content
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
+    subject_id = Column(String(36), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
+    knowledge_point_id = Column(String(36), ForeignKey("knowledge_points.id", ondelete="SET NULL"), nullable=True, index=True)
+    type = Column(String(50), nullable=False)     # "single_choice" / "multiple_choice" / etc.
+    difficulty = Column(String(20), default="medium", nullable=False)
     content = Column(Text, nullable=False)
-    options = Column(JSONB, nullable=True)  # For choice questions: [{"label": "A", "content": "..."}]
+    options = Column(JSON, nullable=True)
     answer = Column(Text, nullable=False)
     analysis = Column(Text, nullable=True)
-    point_value = Column(Integer, default=5)
-
-    # Source info
     source = Column(String(200), nullable=True)
     year = Column(Integer, nullable=True)
-    is_official = Column(Boolean, default=True)
-
-    # Metadata
-    usage_count = Column(Integer, default=0)
-    correct_rate = Column(Float, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    correct_count = Column(Integer, default=0, nullable=False)
+    wrong_count = Column(Integer, default=0, nullable=False)
+    is_master = Column(Boolean, default=False, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     # Relationships
     subject = relationship("Subject", back_populates="questions")
     knowledge_point = relationship("KnowledgePoint", back_populates="questions")
-    test_answers = relationship("TestAnswer", back_populates="question")
-    error_questions = relationship("ErrorQuestion", back_populates="question", cascade="all, delete-orphan")
 
     def __repr__(self):
-        return f"<Question {self.type.value}: {self.content[:50]}>"
+        return f"<Question {self.id} type={self.type}>"
 
-    def to_dict(self):
-        """Convert to dict."""
-        return {
-            "id": str(self.id),
-            "subject_id": str(self.subject_id),
-            "knowledge_point_id": str(self.knowledge_point_id) if self.knowledge_point_id else None,
-            "type": self.type.value,
-            "difficulty": self.difficulty.value,
-            "content": self.content,
-            "options": self.options,
-            "answer": self.answer,
-            "analysis": self.analysis,
-            "point_value": self.point_value,
-            "source": self.source,
-            "year": self.year,
-            "is_official": self.is_official,
-            "usage_count": self.usage_count,
-            "correct_rate": self.correct_rate,
-        }
+    @property
+    def accuracy_rate(self) -> float:
+        """Calculate accuracy rate."""
+        total = self.correct_count + self.wrong_count
+        if total == 0:
+            return 0.0
+        return self.correct_count / total

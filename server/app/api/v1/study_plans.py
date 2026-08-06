@@ -22,11 +22,11 @@ async def create_study_plan(
     """Create a new study plan."""
     new_plan = StudyPlan(
         user_id=str(current_user.id),
-        name=plan_data.name,
+        subject_id=plan_data.subject_id,
+        title=plan_data.title,
+        target_score=plan_data.target_score,
+        daily_hours=plan_data.daily_hours,
         description=plan_data.description,
-        phase=plan_data.phase,
-        target_date=plan_data.target_date,
-        daily_hours=plan_data.daily_hours
     )
 
     db.add(new_plan)

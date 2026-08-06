@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.core.database import get_db
 from app.core.security import get_current_active_user
 from app.models.user import User
-from app.models.subject import Subject, SubjectSelection, MajorCategory, EnglishType, MathType
+from app.models.subject import Subject, SubjectSelection, SubjectCategory, KnowledgePoint
 from app.schemas.subject import SubjectResponse, SubjectSelectionResponse, SubjectCreate, SubjectSelectionCreate
 from typing import List
 
@@ -57,14 +57,21 @@ async def create_subject(
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new subject (admin only in production)."""
+    # Check if code already exists
+    result = await db.execute(select(Subject).where(Subject.code == subject_data.code))
+    if result.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Subject code already exists")
+
     new_subject = Subject(
         code=subject_data.code,
         name=subject_data.name,
         category=subject_data.category,
-        total_score=subject_data.total_score,
-        duration=subject_data.duration,
+        total_score=subject_data.total_score or 100,
         description=subject_data.description,
-        exam_structure=subject_data.exam_structure
+        year=subject_data.year or 2024,
+        exam_type=subject_data.exam_type,
+        pass_score=subject_data.pass_score or 60,
+        weight=subject_data.weight or 100,
     )
 
     db.add(new_subject)

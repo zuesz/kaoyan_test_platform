@@ -6,7 +6,8 @@ from sqlalchemy import select
 from app.core.database import get_db
 from app.core.security import get_current_active_user
 from app.models.user import User
-from app.models.question import Question, KnowledgePoint
+from app.models.question import Question
+from app.models.subject import KnowledgePoint
 from app.schemas.question import QuestionCreate, QuestionResponse, KnowledgePointCreate, KnowledgePointResponse
 from typing import List, Optional
 
@@ -67,13 +68,12 @@ async def create_question(
     new_question = Question(
         subject_id=question_data.subject_id,
         knowledge_point_id=question_data.knowledge_point_id,
-        type=question_data.type,
+        type=question_data.question_type,
         difficulty=question_data.difficulty,
         content=question_data.content,
         options=question_data.options,
-        answer=question_data.answer,
+        answer=question_data.correct_answer,
         analysis=question_data.analysis,
-        point_value=question_data.point_value,
         source=question_data.source,
         year=question_data.year
     )

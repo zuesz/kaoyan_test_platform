@@ -1,6 +1,5 @@
 """Study plan and task models."""
-from sqlalchemy import Column, String, Integer, Float, ForeignKey, DateTime, Text, Enum as SQLEnum
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy import Column, String, Integer, Float, ForeignKey, DateTime, Text, Enum as SQLEnum, JSON, Boolean
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import uuid
@@ -19,14 +18,12 @@ class PlanPhase(str, enum.Enum):
     REVIEW = "review"
 
 
-class TaskType(str, enum.Enum):
-    """Task type enumeration."""
-    VIDEO = "video"
-    READING = "reading"
-    PRACTICE = "practice"
-    REVIEW = "review"
-    EXAM = "exam"
-    SUMMARY = "summary"
+class PlanStatus(str, enum.Enum):
+    """Plan status enumeration."""
+    ACTIVE = "active"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
 
 
 class TaskStatus(str, enum.Enum):
@@ -37,111 +34,75 @@ class TaskStatus(str, enum.Enum):
     SKIPPED = "skipped"
 
 
+class TaskType(str, enum.Enum):
+    """Task type enumeration."""
+    VIDEO = "video"
+    READING = "reading"
+    PRACTICE = "practice"
+    REVIEW = "review"
+    MOCK_TEST = "mock_test"
+    OTHER = "other"
+
+
 class StudyPlan(Base):
     """Study plan model."""
     __tablename__ = "study_plans"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-
-    # Plan info
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
     phase = Column(SQLEnum(PlanPhase), default=PlanPhase.BASIC, nullable=False)
-
-    # Configuration
+    status = Column(SQLEnum(PlanStatus), default=PlanStatus.ACTIVE, nullable=False)
     target_date = Column(DateTime, nullable=True)
-    daily_hours = Column(Float, default=4.0)
-    subject_focus = Column(JSONB, default=dict)  # {"subject_id": weight}
-
-    # Progress
-    progress = Column(Integer, default=0)  # 0-100
-    completed_tasks = Column(Integer, default=0)
-    total_tasks = Column(Integer, default=0)
-
-    # Dates
-    started_at = Column(DateTime, nullable=True)
-    completed_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    daily_hours = Column(Float, default=4.0, nullable=False)
+    progress = Column(Float, default=0.0, nullable=False)  # 0-100
+    total_tasks = Column(Integer, default=0, nullable=False)
+    completed_tasks = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     # Relationships
     user = relationship("User", back_populates="study_plans")
     tasks = relationship("PlanTask", back_populates="study_plan", cascade="all, delete-orphan")
 
     def __repr__(self):
-        return f"<StudyPlan {self.id} user={self.user_id} phase={self.phase.value}>"
+        return f"<StudyPlan {self.name}>"
 
-    def to_dict(self):
-        """Convert to dict."""
-        return {
-            "id": str(self.id),
-            "user_id": str(self.user_id),
-            "name": self.name,
-            "description": self.description,
-            "phase": self.phase.value,
-            "target_date": self.target_date.isoformat() if self.target_date else None,
-            "daily_hours": self.daily_hours,
-            "progress": self.progress,
-            "completed_tasks": self.completed_tasks,
-            "total_tasks": self.total_tasks,
-            "started_at": self.started_at.isoformat() if self.started_at else None,
-            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
-        }
+    def update_progress(self):
+        """Update plan progress."""
+        if self.total_tasks > 0:
+            self.progress = (self.completed_tasks / self.total_tasks) * 100
 
 
 class PlanTask(Base):
     """Plan task model."""
     __tablename__ = "plan_tasks"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
-    study_plan_id = Column(UUID(as_uuid=True), ForeignKey("study_plans.id", ondelete="CASCADE"), nullable=False, index=True)
-    subject_id = Column(UUID(as_uuid=True), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=True)
-
-    # Task info
-    type = Column(SQLEnum(TaskType), nullable=False)
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
+    study_plan_id = Column(String(36), ForeignKey("study_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    type = Column(SQLEnum(TaskType), default=TaskType.PRACTICE, nullable=False)
     title = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
-
-    # Content reference
-    knowledge_point_ids = Column(JSONB, nullable=True)  # List of knowledge point IDs
+    knowledge_point_ids = Column(JSON, default=list, nullable=False)
     resource_url = Column(String(500), nullable=True)
-
-    # Status
+    scheduled_date = Column(DateTime, nullable=True)
+    completed_date = Column(DateTime, nullable=True)
+    expected_duration = Column(Integer, nullable=True)  # Minutes
+    actual_duration = Column(Integer, nullable=True)  # Minutes
+    priority = Column(Integer, default=1, nullable=False)  # 1-5
     status = Column(SQLEnum(TaskStatus), default=TaskStatus.PENDING, nullable=False)
-
-    # Timing
-    scheduled_date = Column(DateTime, nullable=True, index=True)
-    started_at = Column(DateTime, nullable=True)
-    completed_at = Column(DateTime, nullable=True)
-
-    # Duration (minutes)
-    expected_duration = Column(Integer, nullable=True)
-    actual_duration = Column(Integer, nullable=True)
-
-    # Priority (1-5)
-    priority = Column(Integer, default=3)
-
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     # Relationships
     study_plan = relationship("StudyPlan", back_populates="tasks")
 
     def __repr__(self):
-        return f"<PlanTask {self.id} title={self.title} status={self.status.value}>"
+        return f"<PlanTask {self.title}>"
 
-    def to_dict(self):
-        """Convert to dict."""
-        return {
-            "id": str(self.id),
-            "study_plan_id": str(self.study_plan_id),
-            "subject_id": str(self.subject_id) if self.subject_id else None,
-            "type": self.type.value,
-            "title": self.title,
-            "description": self.description,
-            "status": self.status.value,
-            "scheduled_date": self.scheduled_date.isoformat() if self.scheduled_date else None,
-            "priority": self.priority,
-            "expected_duration": self.expected_duration,
-        }
+    def complete(self):
+        """Mark task as completed."""
+        self.status = TaskStatus.COMPLETED
+        self.completed_date = datetime.utcnow()

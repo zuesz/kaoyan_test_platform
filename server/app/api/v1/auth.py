@@ -1,17 +1,32 @@
 """Authentication API endpoints."""
 from datetime import timedelta
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm
+from fastapi import APIRouter, Depends, HTTPException, status, Body
 from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import BaseModel
+from typing import Optional
 
 from app.core.database import get_db
-from app.core.security import verify_password, get_password_hash, create_access_token
+from app.core.security import verify_password, get_password_hash, create_access_token, get_current_user
 from app.core.config import settings
 from app.models.user import User
 from app.schemas.user import UserCreate, UserResponse, TokenResponse
 from sqlalchemy import select
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+# Login schemas (inline to avoid circular import)
+class LoginRequest(BaseModel):
+    """JSON login request body."""
+    email: str
+    password: str
+
+
+class LoginResponse(BaseModel):
+    """Full login response with user info."""
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -36,7 +51,6 @@ async def register(
         email=user_data.email,
         password=hashed_password,
         nickname=user_data.nickname,
-        role=user_data.role if hasattr(user_data, 'role') else None
     )
 
     db.add(new_user)
@@ -46,17 +60,17 @@ async def register(
     return new_user
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=LoginResponse)
 async def login(
-    form_data: OAuth2PasswordRequestForm = Depends(),
+    body: LoginRequest,
     db: AsyncSession = Depends(get_db)
 ):
-    """Login and get access token."""
-    # Find user
-    result = await db.execute(select(User).where(User.email == form_data.username))
+    """Login and get access token (JSON body: email + password)."""
+    # Find user by email
+    result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(form_data.password, user.password):
+    if not user or not verify_password(body.password, user.password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -76,17 +90,16 @@ async def login(
         expires_delta=access_token_expires
     )
 
-    return {"access_token": access_token, "token_type": "bearer"}
+    return LoginResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )
 
 
-@router.post("/refresh", response_model=TokenResponse)
-async def refresh_token(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_db)
+@router.get("/me", response_model=UserResponse)
+async def get_me(
+    current_user: User = Depends(get_current_user)
 ):
-    """Refresh access token."""
-    from app.core.security import get_current_user
-    from app.api.deps import get_current_user as get_user
-
-    # This is a simplified version
-    pass
+    """Get current user info."""
+    return current_user

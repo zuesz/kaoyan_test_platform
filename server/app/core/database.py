@@ -1,17 +1,26 @@
 """Database configuration and session management."""
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import declarative_base
+from sqlalchemy.pool import StaticPool
 from app.core.config import settings
 
-# Create async engine
-engine = create_async_engine(
-    settings.DATABASE_URL,
-    pool_size=settings.DATABASE_POOL_SIZE,
-    max_overflow=settings.DATABASE_MAX_OVERFLOW,
-    pool_pre_ping=True,
-    pool_recycle=3600,
-    echo=settings.DEBUG,
-)
+# Create async engine based on database URL
+if "sqlite" in settings.DATABASE_URL:
+    # SQLite configuration
+    engine = create_async_engine(
+        settings.DATABASE_URL,
+        echo=settings.DEBUG,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+else:
+    # PostgreSQL configuration
+    engine = create_async_engine(
+        settings.DATABASE_URL,
+        echo=settings.DEBUG,
+        pool_size=settings.DATABASE_POOL_SIZE,
+        max_overflow=settings.DATABASE_MAX_OVERFLOW,
+    )
 
 # Create async session factory
 AsyncSessionLocal = async_sessionmaker(
@@ -22,11 +31,11 @@ AsyncSessionLocal = async_sessionmaker(
     autoflush=False,
 )
 
-# Declare base
+# Base class for models
 Base = declarative_base()
 
 
-async def get_db():
+async def get_db() -> AsyncSession:
     """Get database session dependency."""
     async with AsyncSessionLocal() as session:
         try:
@@ -40,10 +49,11 @@ async def get_db():
 
 
 async def init_db():
-    """Initialize database - create all tables."""
+    """Initialize database tables."""
     async with engine.begin() as conn:
-        # Import all models
-        from app.models import user, subject, question, test, study_plan
-
-        # Create all tables
         await conn.run_sync(Base.metadata.create_all)
+
+
+async def close_db():
+    """Close database connections."""
+    await engine.dispose()
