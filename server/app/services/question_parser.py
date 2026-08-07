@@ -1,4 +1,8 @@
-"""""""鑰冪爺娴嬭瘯骞冲彴 - 棰樼洰瑙瀽鍣?灏嗙埇鍙栫殑鍘熷鍐呭瑙瀽涓虹粨鏋勫寲棰樼洰鏁版嵁""""""""""import re
+"""考研测试平台 - 题目解析器。
+
+将爬取的原始内容解析为结构化题目数据。
+"""
+import re
 import json
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
@@ -6,14 +10,24 @@ from enum import Enum
 
 from app.models.question import QuestionType, Difficulty
 
-class AnswerType(Enum):"""""""绛旀绫诲瀷"""""""CHOICE =""""choice""""# 閫夋嫨棰?    TEXT =""""text""""# 鏂囨湰
-    MULTI_CHOICE =""""multi_choice""""# 澶氶夐
-    TRUE_FALSE =""""true_false""""# 鍒柇棰?    FILL_BLANK =""""fill_blank""""# 濉棰?    CALCULATION =""""calculation""""# 璁畻棰?    SHORT_ANSWER =""""short_answer""""# 绠绛旈
+
+class AnswerType(Enum):
+    """答案类型。"""
+    CHOICE = "choice"  # 选择题
+    TEXT = "text"  # 文本
+    MULTI_CHOICE = "multi_choice"  # 多选题
+    TRUE_FALSE = "true_false"  # 判断题
+    FILL_BLANK = "fill_blank"  # 填空题
+    CALCULATION = "calculation"  # 计算题
+    SHORT_ANSWER = "short_answer"  # 简答题
+
 
 @dataclass
-class ParsedQuestion:"""""""瑙瀽鍚庣殑棰樼洰"""""""type: QuestionType
+class ParsedQuestion:
+    """解析后的题目。"""
+    type: QuestionType
     stem: str
-    options: List[Dict[str, str]]  # [{""""key": "A", "text": "..."}]
+    options: List[Dict[str, str]]  # [{"key": "A", "text": "..."}]
     correct_answer: str
     analysis: Optional[str]
     difficulty: Difficulty
@@ -22,68 +36,86 @@ class ParsedQuestion:"""""""瑙瀽鍚庣殑棰樼洰"""""""type: QuestionType
     source: str
     year: int
 
+
 class QuestionParser:
-    """棰樼洰瑙瀽鍣?""""# 閫夋嫨棰橀夐姝垯
+    """题目解析器。"""
+    # 选择题正则
     CHOICE_PATTERN = re.compile(r'([A-D])\.\s*([^\n]+?)(?=(?:[A-D]\.|$))', re.MULTILINE)
-    
-    # 濉棰樼缂烘爣璁?    FILL_BLANK_MARKERS = ['____', '______', '________', '锛坃___锛?, '锛坃_____锛?]
-    
-    # 闅惧害鍏抽敭璇?    DIFFICULTY_KEYWORDS = {
-        Difficulty.EASY: ['鍩虹', '绠鍗?, '瀹规槗', '閫佸垎', '蹇呰?],
-        Difficulty.MEDIUM: ['涓瓑', '甯歌', '鍏稿瀷', '涓鑸?],
-        Difficulty.HARD: ['鍥伴毦', '闅鹃', '缁煎悎', '鍒涙柊', '鎷撳睍'],
+
+    # 填空题标记
+    FILL_BLANK_MARKERS = ['____', '______', '________', '（___）', '（_____）']
+
+    # 难度关键词
+    DIFFICULTY_KEYWORDS = {
+        Difficulty.EASY: ['基础', '简单', '容易', '通识', '必考'],
+        Difficulty.MEDIUM: ['中等', '常规', '典型', '一般'],
+        Difficulty.HARD: ['困难', '难题', '综合', '创新', '拓展'],
     }
-    
+
     def __init__(self):
-        self.raw_content =""""""self.parsed_questions: List[ParsedQuestion] = []
-    
-    def parse(self, content: str, metadata: Dict) -> List[ParsedQuestion]:"""""""""瑙瀽鍐呭涓洪鐩垪琛?        
+        self.raw_content = ""
+        self.parsed_questions: List[ParsedQuestion] = []
+
+    def parse(self, content: str, metadata: Dict) -> List[ParsedQuestion]:
+        """解析内容为题目列表。
+
         Args:
-            content: 鍘熷鍐呭
-            metadata: 鍏冩暟鎹紙鏉簮銆佸勾浠姐佺鐩瓑锛?        
+            content: 原始内容
+            metadata: 元数（来源、年份、科目等）
+
         Returns:
-            瑙瀽鍚庣殑棰樼洰鍒楄""""""""""self.raw_content = content
+            解析后的题目列表
+        """
+        self.raw_content = content
         self.parsed_questions = []
-        
-        # 鏍规嵁鍐呭绫诲瀷閫夋嫨瑙瀽鏂规硶
-        subject = metadata.get("""subject", ")
-        
-        if "choice""""in subject.lower() or self._is_choice_content(content):
+
+        # 根据科目类型选择解析方法
+        subject = metadata.get("subject", "")
+
+        if "choice" in subject.lower() or self._is_choice_content(content):
             self._parse_choice_questions(content, metadata)
-        elif""""fill""""in subject.lower() or self._is_fill_blank_content(content):
+        elif "fill" in subject.lower() or self._is_fill_blank_content(content):
             self._parse_fill_blank_questions(content, metadata)
-        elif""""calculation""""in subject.lower() or""""瑙瓟""""in content:
+        elif "calculation" in subject.lower() or "计算" in content:
             self._parse_calculation_questions(content, metadata)
         else:
-            # 榛樿鎸夋钀藉垎鍓插皾璇曡鏋?            self._parse_mixed_questions(content, metadata)
-        
+            # 默认按混合策略尝试
+            self._parse_mixed_questions(content, metadata)
+
         return self.parsed_questions
-    
-    def _is_choice_content(self, content: str) -> bool:""""""鍒柇鏄惁涓洪夋嫨棰樺唴瀹?""""choice_markers = ['A.', 'B.', 'C.', 'D.', 'A锛?, 'B锛?, 'C锛?, 'D锛?]
+
+    def _is_choice_content(self, content: str) -> bool:
+        """判断是否为选择题内容。"""
+        choice_markers = ['A.', 'B.', 'C.', 'D.', 'A、', 'B、', 'C、', 'D、']
         return any(marker in content for marker in choice_markers)
-    
-    def _is_fill_blank_content(self, content: str) -> bool:"""""""鍒柇鏄惁涓哄绌洪鍐呭"""""""return any(marker in content for marker in self.FILL_BLANK_MARKERS)
-    
-    def _parse_choice_questions(self, content: str, metadata: Dict):""""""瑙瀽閫夋嫨棰?""""# 鍒嗗壊棰樼洰鍧?        question_blocks = self._split_questions(content)
-        
+
+    def _is_fill_blank_content(self, content: str) -> bool:
+        """判断是否为填空题内容。"""
+        return any(marker in content for marker in self.FILL_BLANK_MARKERS)
+
+    def _parse_choice_questions(self, content: str, metadata: Dict):
+        """解析选择题。"""
+        # 切分题目块
+        question_blocks = self._split_questions(content)
+
         for block in question_blocks:
             if not block.strip():
                 continue
-            
-            # 鎻愬彇棰樺共
+
+            # 提取题干
             stem, options = self._extract_stem_and_options(block)
             if not stem:
                 continue
-            
-            # 鎻愬彇绛旀
+
+            # 提取答案
             answer = self._extract_answer(block)
-            
-            # 鎻愬彇瑙瀽
+
+            # 提取解析
             analysis = self._extract_analysis(block)
-            
-            # 浼扮畻闅惧害
-            difficulty = self._estimate_difficulty(stem +""""""""""""+ analysis)
-            
+
+            # 估算难度
+            difficulty = self._estimate_difficulty(stem + " " + analysis)
+
             question = ParsedQuestion(
                 type=QuestionType.CHOICE,
                 stem=stem,
@@ -91,28 +123,29 @@ class QuestionParser:
                 correct_answer=answer,
                 analysis=analysis,
                 difficulty=difficulty,
-                score=metadata.get(""""score", 5.0),
+                score=metadata.get("score", 5.0),
                 knowledge_points=metadata.get("knowledge_points", []),
-                source=metadata.get("source", "),
+                source=metadata.get("source", ""),
                 year=metadata.get("year", 2024),
             )
             self.parsed_questions.append(question)
-    
+
     def _parse_fill_blank_questions(self, content: str, metadata: Dict):
-        """瑙瀽濉棰?""""# 灏嗙缂烘浛鎹负鏍囧噯鏍囪
+        """解析填空题。"""
+        # 将变体标记替换为标准标记
         for marker in self.FILL_BLANK_MARKERS:
-            content = content.replace(marker,"""______")
-        
+            content = content.replace(marker, "______")
+
         question_blocks = self._split_questions(content)
-        
+
         for block in question_blocks:
-            if "______""""not in block:
+            if "______" not in block:
                 continue
-            
+
             stem = block.strip()
             answer = self._extract_answer(block)
             analysis = self._extract_analysis(block)
-            
+
             question = ParsedQuestion(
                 type=QuestionType.FILL_BLANK,
                 stem=stem,
@@ -120,104 +153,131 @@ class QuestionParser:
                 correct_answer=answer,
                 analysis=analysis,
                 difficulty=self._estimate_difficulty(stem),
-                score=metadata.get(""""score", 5.0),
+                score=metadata.get("score", 5.0),
                 knowledge_points=metadata.get("knowledge_points", []),
-                source=metadata.get("source", "),
+                source=metadata.get("source", ""),
                 year=metadata.get("year", 2024),
             )
             self.parsed_questions.append(question)
-    
+
     def _parse_calculation_questions(self, content: str, metadata: Dict):
-        """瑙瀽璁畻棰?瑙瓟棰?""""question_blocks = self._split_questions(content)
-        
+        """解析计算题。"""
+        question_blocks = self._split_questions(content)
+
         for block in question_blocks:
-            if len(block) < 20:  # 璺宠繃澶煭鐨勫潡
+            if len(block) < 20:  # 跳过太短的块
                 continue
-            
+
             question = ParsedQuestion(
                 type=QuestionType.CALCULATION,
                 stem=block.strip(),
                 options=[],
-                correct_answer=""",
-                analysis=",
+                correct_answer="",
+                analysis="",
                 difficulty=self._estimate_difficulty(block),
                 score=metadata.get("score", 10.0),
                 knowledge_points=metadata.get("knowledge_points", []),
-                source=metadata.get("source", "),
+                source=metadata.get("source", ""),
                 year=metadata.get("year", 2024),
             )
             self.parsed_questions.append(question)
-    
+
     def _parse_mixed_questions(self, content: str, metadata: Dict):
-        """娣峰悎瑙瀽锛堟棤娉曠瀹氱被鍨嬫椂锛?""""# 灏濊瘯澶氱瑙瀽鏂规硶
+        """混合解析（无法判定类型时）。"""
+        # 尝试多种解析方法
         if self._is_choice_content(content):
             self._parse_choice_questions(content, metadata)
         elif self._is_fill_blank_content(content):
             self._parse_fill_blank_questions(content, metadata)
         else:
-            # 浣滀负澶澶勭悊
+            # 作为计算题处理
             self._parse_calculation_questions(content, metadata)
-    
-    def _split_questions(self, content: str) -> List[str]:""""""鍒嗗壊棰樼洰鍧?""""# 鎸夋暟瀛楃紪鍙峰垎鍓?        blocks = re.split(r'\n\d+[.銆乚\s*', content)
+
+    def _split_questions(self, content: str) -> List[str]:
+        """切分题目块。"""
+        # 按数字编号切分
+        blocks = re.split(r'\n\d+[.、]\s*', content)
         return [b.strip() for b in blocks if b.strip()]
-    
-    def _extract_stem_and_options(self, block: str) -> Tuple[str, List[Dict[str, str]]]:"""""""鎻愬彇棰樺共鍜岄夐"""""""# 鏌壘閫夐浣嶇疆
-        options_match = re.search(r'[A-D][.锛嶿\s', block)
-        
+
+    def _extract_stem_and_options(self, block: str) -> Tuple[str, List[Dict[str, str]]]:
+        """提取题干和选项。"""
+        # 查找选项位置
+        options_match = re.search(r'[A-D][.、]\s', block)
+
         if options_match:
             stem = block[:options_match.start()].strip()
             options_text = block[options_match.start():]
         else:
             stem = block
-            options_text =""""""# 瑙瀽閫夐
+            options_text = ""
+
         options = []
-        for match in re.finditer(r'([A-D])[.锛嶿\s*([^\n]+?)(?=(?:[A-D][.锛嶿)|$)', options_text):
-            options.append({"""key": match.group(1),
+        for match in re.finditer(r'([A-D])[.、]\s*([^\n]+?)(?=(?:[A-D][.、])|\Z)', options_text):
+            options.append({
+                "key": match.group(1),
                 "text": match.group(2).strip()
             })
-        
+
         return stem, options
-    
+
     def _extract_answer(self, block: str) -> str:
-        """"鎻愬彇绛旀"""""""# 灏濊瘯澶氱绛旀鏍煎紡
+        """提取答案。"""
+        # 尝试多种答案格式
         patterns = [
-            r'绛旀[锛?]\s*([A-D])',
-            r'姝绛旀[锛?]\s*([A-D])',
-            r'绛擺锛?]\s*([A-D])',
-            r'銆愮瓟妗堛慭s*([A-D])',
-            r'Answer[锛?]\s*([A-D])',
+            r'答案[：:]\s*([A-D])',
+            r'参考答案[：:]\s*([A-D])',
+            r'答[：:]\s*([A-D])',
+            r'【答案】\s*([A-D])',
+            r'Answer[：:]\s*([A-D])',
         ]
-        
+
         for pattern in patterns:
             match = re.search(pattern, block)
             if match:
                 return match.group(1)
-        
-        return""""""def _extract_analysis(self, block: str) -> str:""""""鎻愬彇瑙瀽"""""""patterns = [
-            r'銆?瑙瀽[銆慮?\s*(.+?)(?=銆恷$)',
-            r'銆?鍒嗘瀽[銆慮?\s*(.+?)(?=銆恷$)',
-            r'Explanation[锛?]\s*(.+?)(?=銆恷$)',
+
+        return ""
+
+    def _extract_analysis(self, block: str) -> str:
+        """提取解析。"""
+        patterns = [
+            r'【解析】\s*(.+?)(?=【|$)',
+            r'解析[：:]\s*(.+?)(?=【|$)',
+            r'分析[：:]\s*(.+?)(?=【|$)',
+            r'Explanation[：:]\s*(.+?)(?=【|$)',
         ]
-        
+
         for pattern in patterns:
             match = re.search(pattern, block, re.DOTALL)
             if match:
                 return match.group(1).strip()
-        
-        return""""""def _estimate_difficulty(self, text: str) -> Difficulty:""""""浼扮畻闅惧害"""""""for difficulty, keywords in self.DIFFICULTY_KEYWORDS.items():
+
+        return ""
+
+    def _estimate_difficulty(self, text: str) -> Difficulty:
+        """估算难度。"""
+        for difficulty, keywords in self.DIFFICULTY_KEYWORDS.items():
             for keyword in keywords:
                 if keyword in text:
                     return difficulty
-        
-        return Difficulty.MEDIUM  # 榛樿涓瓑闅惧害
-    
-    def validate(self, question: ParsedQuestion) -> Tuple[bool, str]:""""""""""楠岃瘉棰樼洰鏄惁鏈夋晥
-        
+
+        return Difficulty.MEDIUM  # 默认中等难度
+
+    def validate(self, question: ParsedQuestion) -> Tuple[bool, str]:
+        """验证题目是否有效。
+
         Returns:
-            (鏄惁鏈夋晥, 閿欒淇伅)""""""""""if not question.stem:
-            return False,""""棰樺共涓嶈兘涓虹""""if question.type == QuestionType.CHOICE:
+            (是否有效, 错误信息)
+        """
+        if not question.stem:
+            return False, "题干不能为空"
+        if question.type == QuestionType.CHOICE:
             if not question.options:
-                return False,""""閫夋嫨棰樺繀椤绘湁閫夐""""if len(question.options) < 2:
-                return False,""""閫夋嫨棰樿嚦灏戦渶瑕?涓夐""""if not question.correct_answer:
-                return False,""""閫夋嫨棰樺繀椤绘湁姝绛旀""""if question.score <= 0:
-            return False,""""鍒嗗煎繀椤诲浜?""""return True,""""
+                return False, "选择题必须有选项"
+            if len(question.options) < 2:
+                return False, "选择题至少需要两个选项"
+            if not question.correct_answer:
+                return False, "选择题必须有正确答案"
+        if question.score <= 0:
+            return False, "分值必须为正数"
+        return True, ""
