@@ -117,7 +117,7 @@ class QuestionParser:
             difficulty = self._estimate_difficulty(stem + " " + analysis)
 
             question = ParsedQuestion(
-                type=QuestionType.CHOICE,
+                type=QuestionType.SINGLE_CHOICE,
                 stem=stem,
                 options=options,
                 correct_answer=answer,
@@ -147,7 +147,7 @@ class QuestionParser:
             analysis = self._extract_analysis(block)
 
             question = ParsedQuestion(
-                type=QuestionType.FILL_BLANK,
+                type=QuestionType.BLANK,
                 stem=stem,
                 options=[],
                 correct_answer=answer,
@@ -169,7 +169,7 @@ class QuestionParser:
                 continue
 
             question = ParsedQuestion(
-                type=QuestionType.CALCULATION,
+                type=QuestionType.SHORT_ANSWER,
                 stem=block.strip(),
                 options=[],
                 correct_answer="",
@@ -271,7 +271,7 @@ class QuestionParser:
         """
         if not question.stem:
             return False, "题干不能为空"
-        if question.type == QuestionType.CHOICE:
+        if question.type == QuestionType.SINGLE_CHOICE:
             if not question.options:
                 return False, "选择题必须有选项"
             if len(question.options) < 2:
