@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1 import auth, user, subjects, questions, tests, study_plans, ocr, crawler, error_questions, dashboard
+from app.api.v1 import auth, user, subjects, questions, tests, study_plans, ocr, crawler, error_questions, dashboard, admin
 
 router = APIRouter()
 
@@ -14,3 +14,4 @@ router.include_router(study_plans.router)
 router.include_router(ocr.router)
 router.include_router(crawler.router)
 router.include_router(error_questions.router)
+router.include_router(admin.router)
