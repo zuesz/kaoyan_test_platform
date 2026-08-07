@@ -1,7 +1,18 @@
 """Test schemas for request/response validation."""
-from pydantic import BaseModel
-from typing import Optional, List
+from pydantic import BaseModel, Field
+from typing import Optional, List, Union
 from datetime import datetime
+
+
+class TestStartRequest(BaseModel):
+    """Schema for starting a test session (JSON body from frontend)."""
+    mode: str = Field(default="PRACTICE", description="PRACTICE | MOCK_EXAM | CHAPTER_TEST")
+    subject_id: Optional[str] = None
+    question_count: int = Field(default=20, ge=1, le=200)
+    difficulty: Optional[str] = None
+    time_limit: Optional[int] = None
+    shuffle: bool = True
+    seed: Optional[str] = None
 
 
 class TestSessionCreate(BaseModel):

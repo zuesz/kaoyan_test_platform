@@ -2,7 +2,7 @@
 from app.models.user import User, UserRole
 from app.models.subject import Subject, KnowledgePoint, SubjectSelection, SubjectCategory
 from app.models.question import Question, QuestionType, Difficulty
-from app.models.test import TestSession, TestAnswer, TestMode, TestStatus
+from app.models.test import TestSession, TestAnswer
 from app.models.study_plan import StudyPlan, PlanTask
 from app.models.error_question import ErrorQuestion, ReviewRecord, MasteryLevel
 
@@ -14,7 +14,7 @@ __all__ = [
     # Question
     "Question", "QuestionType", "Difficulty",
     # Test
-    "TestSession", "TestAnswer", "TestMode", "TestStatus",
+    "TestSession", "TestAnswer",
     # Study Plan
     "StudyPlan", "PlanTask",
     # Error Question

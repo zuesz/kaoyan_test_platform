@@ -276,11 +276,11 @@ async def _get_recent_tests(user_id: str, db: AsyncSession, limit: int = 5) -> l
     return [
         {
             "id": str(test.id),
-            "title": test.title or f"{test.mode.value} Test",
+            "title": test.title or f"{test.mode} Test",
             "date": test.created_at.isoformat() if test.created_at else None,
             "score": int(test.score) if test.score else 0,
             "total_score": 100,
-            "mode": test.mode.value if test.mode else "random"
+            "mode": test.mode if test.mode else "random"
         }
         for test in tests
     ]

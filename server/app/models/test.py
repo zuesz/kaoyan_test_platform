@@ -1,26 +1,10 @@
 """Test session model for exam practice."""
-from sqlalchemy import Column, String, Text, Integer, Boolean, Float, DateTime, ForeignKey, Enum as SQLEnum, JSON
+from sqlalchemy import Column, String, Text, Integer, Boolean, Float, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import uuid
-import enum
 
 from app.core.database import Base
-
-
-class TestMode(str, enum.Enum):
-    """Test mode enumeration."""
-    RANDOM = "random"
-    CHAPTER = "chapter"
-    MOCK = "mock"
-    REVIEW = "review"
-
-
-class TestStatus(str, enum.Enum):
-    """Test status enumeration."""
-    IN_PROGRESS = "in_progress"
-    COMPLETED = "completed"
-    ABANDONED = "abandoned"
 
 
 class TestSession(Base):
@@ -30,8 +14,8 @@ class TestSession(Base):
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     subject_id = Column(String(36), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
-    mode = Column(SQLEnum(TestMode), default=TestMode.RANDOM, nullable=False)
-    status = Column(SQLEnum(TestStatus), default=TestStatus.IN_PROGRESS, nullable=False)
+    mode = Column(String(20), default="practice", nullable=False)
+    status = Column(String(20), default="in_progress", nullable=False)
     title = Column(String(200), nullable=True)
     total_questions = Column(Integer, default=0, nullable=False)
     correct_count = Column(Integer, default=0, nullable=False)
@@ -63,7 +47,7 @@ class TestSession(Base):
 
     def submit(self):
         """Submit the test."""
-        self.status = TestStatus.COMPLETED
+        self.status = "completed"
         self.submitted_at = datetime.utcnow()
         self.score = self.accuracy_rate * 100
 
