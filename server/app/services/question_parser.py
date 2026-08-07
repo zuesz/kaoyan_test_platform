@@ -40,7 +40,7 @@ class ParsedQuestion:
 class QuestionParser:
     """题目解析器。"""
     # 选择题正则
-    CHOICE_PATTERN = re.compile(r'([A-D])\.\s*([^\n]+?)(?=(?:[A-D]\.|$))', re.MULTILINE)
+    CHOICE_PATTERN = re.compile(r'([A-D])[.、]\s*([^\n]+?)(?=(?:[A-D][.、])|\Z)', re.MULTILINE)
 
     # 填空题标记
     FILL_BLANK_MARKERS = ['____', '______', '________', '（___）', '（_____）']
@@ -212,7 +212,9 @@ class QuestionParser:
             options_text = ""
 
         options = []
-        for match in re.finditer(r'([A-D])[.、]\s*([^\n]+?)(?=(?:[A-D][.、])|\Z)', options_text):
+        # Parse options line-by-line (avoids non-greedy backtracking issue)
+        line_re = re.compile(r'^([A-D])[.、]\s*(.+)$', re.MULTILINE)
+        for match in line_re.finditer(options_text):
             options.append({
                 "key": match.group(1),
                 "text": match.group(2).strip()
