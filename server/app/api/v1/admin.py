@@ -353,3 +353,146 @@ async def seed_questions(
     except Exception as e:
         await db.rollback()
         raise HTTPException(status_code=500, detail=f"Seed failed: {str(e)}")
+
+
+# ── Import Questions from Crawler ────────────────────────────────────────────
+
+# Map crawler CrawlResult.source (display name) -> (subject code, name, category)
+# used to resolve/auto-create the target Subject for imported questions.
+_SOURCE_SUBJECT_MAP = {
+    "考研帮": ("math_1", "考研数学一", SubjectCategory.MATH),
+    "新东方在线": ("english_1", "考研英语一", SubjectCategory.ENGLISH),
+    "中公考研": ("politics", "考研政治", SubjectCategory.POLITICAL),
+    "统考专业课": ("computer_408", "计算机408", SubjectCategory.SPECIALIZED),
+}
+
+# Map ParsedQuestion.type.value -> QuestionType enum member.
+_PARSED_TYPE_MAP = {
+    "single_choice": QuestionType.SINGLE_CHOICE,
+    "multiple_choice": QuestionType.MULTIPLE_CHOICE,
+    "true_false": QuestionType.TRUE_FALSE,
+    "blank": QuestionType.BLANK,
+    "short_answer": QuestionType.SHORT_ANSWER,
+    "essay": QuestionType.ESSAY,
+}
+
+
+@router.post("/import-questions")
+async def import_questions(
+    source: Optional[str] = None,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Scrape questions from the crawler and save valid ones to the DB (ADMIN only).
+
+    Args:
+        source: optional crawler key (e.g. "kaoyanbang"). If None, runs all enabled crawlers.
+
+    Returns:
+        {"imported": N, "skipped": M, "details": [...]}
+
+    Notes:
+        - A fresh CrawlerManager instance is used per request to avoid singleton
+          state pollution between calls.
+        - Missing target subjects are auto-created so imports are self-sufficient.
+        - Questions already present in the DB (same content + source) are skipped
+          as duplicates, so re-running the import is idempotent.
+    """
+    require_admin(current_user)
+
+    from app.services.crawler_manager import CrawlerManager, CrawlResult
+    from app.services.question_parser import QuestionParser
+
+    manager = CrawlerManager()  # fresh instance to avoid singleton state pollution
+    parser = QuestionParser()
+
+    try:
+        # Run crawler(s). run_crawler(source) returns results directly; run_all()
+        # populates internal state which is then read via get_results().
+        if source:
+            results = await manager.run_crawler(source) or []
+        else:
+            await manager.run_all()
+            results = manager.get_results()
+
+        # Load existing subjects keyed by code (for resolve / auto-create).
+        subjects_result = await db.execute(select(Subject))
+        subjects = {s.code: s for s in subjects_result.scalars().all()}
+
+        # Load existing (content, source) pairs for duplicate detection.
+        existing_result = await db.execute(select(Question.content, Question.source))
+        existing_keys = {(row[0], row[1]) for row in existing_result.all()}
+        seen_keys = set()  # dedupe within this batch too
+
+        imported = 0
+        skipped = 0
+        details = []
+
+        for r in results:
+            if not isinstance(r, CrawlResult):
+                continue
+
+            parsed_list = parser.parse(r.content, r.metadata)
+            for pq in parsed_list:
+                valid, err = parser.validate(pq)
+                if not valid:
+                    skipped += 1
+                    details.append({"stem": pq.stem[:30], "valid": False, "reason": err})
+                    continue
+
+                # Map parsed type / difficulty to model enums.
+                qtype = _PARSED_TYPE_MAP.get(pq.type.value, QuestionType.SINGLE_CHOICE)
+                diff = pq.difficulty if pq.difficulty else Difficulty.MEDIUM
+
+                # Resolve target subject (auto-create if missing).
+                subj_code, subj_name, subj_cat = _SOURCE_SUBJECT_MAP.get(
+                    r.source, ("math_1", "考研数学一", SubjectCategory.MATH)
+                )
+                subj = subjects.get(subj_code)
+                if not subj:
+                    subj = Subject(
+                        id=str(uuid.uuid4()),
+                        name=subj_name,
+                        code=subj_code,
+                        category=subj_cat,
+                        year=r.metadata.get("year", 2024),
+                    )
+                    db.add(subj)
+                    await db.flush()  # assign PK so questions can reference it
+                    subjects[subj_code] = subj
+
+                # Duplicate detection (content + source).
+                key = (pq.stem, r.source)
+                if key in existing_keys or key in seen_keys:
+                    skipped += 1
+                    details.append({"stem": pq.stem[:30], "valid": False, "reason": "duplicate"})
+                    continue
+                seen_keys.add(key)
+
+                question = Question(
+                    id=str(uuid.uuid4()),
+                    subject_id=subj.id,
+                    type=qtype.value,
+                    difficulty=diff.value if hasattr(diff, "value") else str(diff),
+                    content=pq.stem,
+                    options=pq.options,  # already List[Dict[str, str]] with keys/text
+                    answer=pq.correct_answer,
+                    analysis=pq.analysis or "",
+                    source=r.source,
+                    year=pq.year or r.metadata.get("year", 2024),
+                )
+                db.add(question)
+                imported += 1
+                details.append({
+                    "stem": pq.stem[:40],
+                    "type": qtype.value,
+                    "answer": pq.correct_answer,
+                    "valid": True,
+                })
+
+        await db.commit()
+        return {"imported": imported, "skipped": skipped, "details": details}
+
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail=f"Import failed: {str(e)}")
