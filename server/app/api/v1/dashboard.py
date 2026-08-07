@@ -341,3 +341,40 @@ async def get_recent_activity(
             }
         }
     }
+
+
+@router.get("/knowledge-mastery")
+async def get_knowledge_mastery(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Per-subject mastery based on completed test accuracy (aligned with historyService.knowledgeMastery)."""
+    user_id = str(current_user.id)
+    result = await db.execute(
+        select(Subject).where(Subject.is_active == True).order_by(Subject.name)
+    )
+    subjects = result.scalars().all()
+
+    mastery_list = []
+    for subj in subjects:
+        sid = str(subj.id)
+        res = await db.execute(
+            select(
+                func.coalesce(func.sum(TestSession.total_questions), 0),
+                func.coalesce(func.sum(TestSession.correct_count), 0),
+            ).where(
+                TestSession.user_id == user_id,
+                TestSession.subject_id == sid,
+                TestSession.status == "completed",
+            )
+        )
+        tq, tc = res.first()
+        rate = round(tc / tq * 100, 1) if tq else 0.0
+        mastery_list.append({
+            "subject_id": sid,
+            "subject_name": subj.name,
+            "mastery": rate,
+            "total_questions": int(tq),
+            "correct_rate": rate,
+        })
+    return {"data": mastery_list}

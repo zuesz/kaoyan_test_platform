@@ -45,6 +45,32 @@ async def list_subjects(
     return subjects
 
 
+@router.get("/major")
+async def list_major_subjects(
+    category: str | None = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """List subjects, optionally filtered by category (aligned with examService.getSubjectsByCategory)."""
+    query = select(Subject).where(Subject.is_active == True)
+    if category:
+        query = query.where(Subject.category == category)
+    query = query.order_by(Subject.name)
+
+    result = await db.execute(query)
+    subjects = result.scalars().all()
+    return [
+        {
+            "id": str(s.id),
+            "name": s.name,
+            "code": s.code,
+            "category": s.category,
+            "score": getattr(s, "total_score", None),
+            "year": getattr(s, "year", None),
+        }
+        for s in subjects
+    ]
+
+
 @router.get("/{subject_id}", response_model=SubjectResponse)
 async def get_subject(
     subject_id: str,

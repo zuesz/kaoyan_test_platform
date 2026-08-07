@@ -1,8 +1,10 @@
 """Test session management API endpoints."""
 import random
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, cast, Integer
 from datetime import datetime
 
 from app.core.database import get_db
@@ -472,9 +474,9 @@ async def get_test_result(
 # 6. GET /tests/sessions/{session_id} — Session detail (with questions)
 # ──────────────────────────────────────────────
 
-@router.get("/sessions/{session_id}")
+@router.get("/sessions/{session_id:uuid}")
 async def get_test_session_detail(
-    session_id: str,
+    session_id: UUID,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -483,7 +485,7 @@ async def get_test_session_detail(
 
     session_result = await db.execute(
         select(TestSession).where(
-            TestSession.id == session_id,
+            TestSession.id == str(session_id),
             TestSession.user_id == user_id,
         )
     )
@@ -496,7 +498,7 @@ async def get_test_session_detail(
 
     # Load answers
     answers_result = await db.execute(
-        select(TestAnswer).where(TestAnswer.test_session_id == session_id)
+        select(TestAnswer).where(TestAnswer.test_session_id == str(session_id))
     )
     answers = list(answers_result.scalars().all())
 
@@ -662,3 +664,195 @@ async def create_test_session_legacy(
     await db.commit()
     await db.refresh(session)
     return _session_to_dict(session)
+
+
+# ──────────────────────────────────────────────
+# History analytics endpoints (aligned with historyService.ts)
+# ──────────────────────────────────────────────
+
+@router.get("/sessions/stats")
+async def get_test_stats(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Aggregated test statistics for the current user."""
+    user_id = str(current_user.id)
+
+    total = (await db.execute(
+        select(func.count(TestSession.id)).where(TestSession.user_id == user_id)
+    )).scalar() or 0
+    completed = (await db.execute(
+        select(func.count(TestSession.id)).where(
+            TestSession.user_id == user_id, TestSession.status == "completed"
+        )
+    )).scalar() or 0
+    total_q = (await db.execute(
+        select(func.coalesce(func.sum(TestSession.total_questions), 0)).where(
+            TestSession.user_id == user_id, TestSession.status == "completed"
+        )
+    )).scalar() or 0
+    correct = (await db.execute(
+        select(func.coalesce(func.sum(TestSession.correct_count), 0)).where(
+            TestSession.user_id == user_id, TestSession.status == "completed"
+        )
+    )).scalar() or 0
+    avg_score = (await db.execute(
+        select(func.coalesce(func.avg(TestSession.score), 0)).where(
+            TestSession.user_id == user_id, TestSession.status == "completed"
+        )
+    )).scalar() or 0
+    total_time = (await db.execute(
+        select(func.coalesce(func.sum(TestSession.duration), 0)).where(
+            TestSession.user_id == user_id, TestSession.status == "completed"
+        )
+    )).scalar() or 0
+
+    correct_rate = round(correct / total_q * 100, 1) if total_q else 0.0
+
+    mresult = await db.execute(
+        select(TestSession.mode, func.count(TestSession.id))
+        .where(TestSession.user_id == user_id)
+        .group_by(TestSession.mode)
+    )
+    mode_distribution = [{"mode": m, "count": c} for m, c in mresult.all()]
+
+    return {
+        "data": {
+            "total_tests": total,
+            "completed_tests": completed,
+            "total_questions": total_q,
+            "correct_rate": correct_rate,
+            "total_time": total_time,
+            "average_score": round(float(avg_score), 1),
+            "mode_distribution": mode_distribution,
+        }
+    }
+
+
+@router.get("/sessions/monthly-stats")
+async def get_monthly_stats(
+    months: int = Query(default=6, ge=1, le=24),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Per-month test counts and average scores for the current user."""
+    user_id = str(current_user.id)
+    result = await db.execute(
+        select(
+            func.strftime("%Y-%m", TestSession.created_at),
+            func.count(TestSession.id),
+            func.coalesce(func.avg(TestSession.score), 0),
+        )
+        .where(TestSession.user_id == user_id, TestSession.status == "completed")
+        .group_by(func.strftime("%Y-%m", TestSession.created_at))
+        .order_by(func.strftime("%Y-%m", TestSession.created_at).desc())
+        .limit(months)
+    )
+    rows = result.all()
+    monthly = [
+        {"month": m, "count": c, "average_score": round(float(s), 1)}
+        for m, c, s in rows
+    ]
+    monthly.reverse()  # ascending order for charts
+    return {"data": monthly}
+
+
+@router.get("/sessions/type-distribution")
+async def get_type_distribution(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Correct-rate distribution by question type for the current user."""
+    user_id = str(current_user.id)
+    result = await db.execute(
+        select(
+            Question.type,
+            func.count(TestAnswer.id),
+            func.coalesce(func.sum(cast(TestAnswer.is_correct, Integer)), 0),
+        )
+        .join(TestSession, TestAnswer.test_session_id == TestSession.id)
+        .join(Question, TestAnswer.question_id == Question.id)
+        .where(TestSession.user_id == user_id)
+        .group_by(Question.type)
+    )
+    dist = []
+    for qtype, cnt, correct in result.all():
+        rate = round(correct / cnt * 100, 1) if cnt else 0.0
+        dist.append({"type": qtype, "count": cnt, "correct_rate": rate})
+    return {"data": dist}
+
+
+@router.delete("/sessions/{session_id}")
+async def delete_test_session(
+    session_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete a single test session owned by the current user."""
+    result = await db.execute(
+        select(TestSession).where(
+            TestSession.id == session_id,
+            TestSession.user_id == str(current_user.id),
+        )
+    )
+    session = result.scalar_one_or_none()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    await db.delete(session)
+    await db.commit()
+    return {"success": True, "id": session_id}
+
+
+@router.post("/sessions/batch-delete")
+async def batch_delete_sessions(
+    payload: dict = Body(...),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete multiple test sessions owned by the current user."""
+    ids = payload.get("ids", [])
+    if not ids:
+        return {"success": True, "deleted": 0}
+    await db.execute(
+        TestSession.__table__.delete().where(
+            TestSession.id.in_(ids), TestSession.user_id == str(current_user.id)
+        )
+    )
+    await db.commit()
+    return {"success": True, "deleted": len(ids)}
+
+
+@router.get("/sessions/export")
+async def export_test_sessions(
+    format: str = Query(default="csv"),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Export the current user's test sessions as CSV."""
+    import csv
+    import io
+
+    user_id = str(current_user.id)
+    result = await db.execute(
+        select(TestSession)
+        .where(TestSession.user_id == user_id)
+        .order_by(TestSession.created_at.desc())
+    )
+    sessions = result.scalars().all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "id", "mode", "subject_id", "status", "score",
+        "correct_count", "total_questions", "created_at",
+    ])
+    for s in sessions:
+        writer.writerow([
+            str(s.id), s.mode, s.subject_id, s.status,
+            s.score, s.correct_count, s.total_questions,
+            s.created_at.isoformat() if s.created_at else "",
+        ])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=test_history.csv"},
+    )
