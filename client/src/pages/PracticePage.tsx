@@ -20,6 +20,8 @@ import {
   Chip,
   Grid,
   Alert,
+  TextField,
+  Divider,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -182,7 +184,7 @@ export default function PracticePage() {
   
   // 多选答案
   const handleMultiSelect = (questionId: string, optionKey: string) => {
-    const current = answers[questionId] || []
+    const current: string[] = answers[questionId] as string[] || []
     const newValue = current.includes(optionKey)
       ? current.filter(k => k !== optionKey)
       : [...current, optionKey]
@@ -393,7 +395,7 @@ export default function PracticePage() {
                     clickable
                     onClick={() => goToQuestion(idx)}
                     color={answers[q.id] ? 'primary' : 'default'}
-                    variant={currentIndex === idx ? 'contained' : 'outlined'}
+                    variant={currentIndex === idx ? 'filled' : 'outlined'}
                     sx={{ minWidth: 40 }}
                   />
                 ))}

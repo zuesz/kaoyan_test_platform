@@ -20,8 +20,6 @@ import {
   AccordionSummary,
   AccordionDetails,
   Alert,
-  RadarChart,
-  PieChart,
 } from '@mui/material'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
