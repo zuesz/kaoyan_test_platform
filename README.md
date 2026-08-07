@@ -128,8 +128,10 @@ kaoyan_test_platform/
 | | `POST /api/v1/tests/sessions/{id}/submit` | 提交测试 |
 | **计划** | `POST /api/v1/study-plans/generate` | 生成学习计划 |
 | | `GET /api/v1/study-plans/active` | 获取当前计划 |
-| **OCR** | `POST /api/v1/ocr/recognize` | 图片识别 |
-| | `POST /api/v1/ocr/capture-and-match` | 拍照搜题 |
+| **爬虫** | `POST /api/v1/crawler/scrape` | 运行爬虫（全部或指定 source） |
+| | `GET /api/v1/crawler/tasks` | 获取爬虫任务状态 |
+| **OCR** | `POST /api/v1/ocr/recognize` | 图片识别（上传文件） |
+| | `POST /api/v1/ocr/capture-search` | 拍照搜题（base64） |
 
 ## 开发指南
 
@@ -175,6 +177,20 @@ ACCESS_TOKEN_EXPIRE_MINUTES=1440
 # PaddleOCR
 PADDLEOCR_URL=http://localhost:8001/predict
 ```
+
+## 测试账号
+
+| 账号 | 密码 | 角色 | 说明 |
+|------|------|------|------|
+| alice@example.com | Alice123456 | student | 普通学生，初始账号 |
+| admin@test.com | Admin123456 | ADMIN | 管理员，可访问 /admin/* 端点 |
+
+> admin 账号需通过注册后手动改库方式创建（auth/register 不接受 role 参数）：
+> ```python
+> # 注册后直接改 role
+> asyncio.run(set_role_to_admin("admin@test.com"))
+> ```
+> 或使用 `python3 _make_admin.py`（位于 server/ 目录，仅开发环境使用）。
 
 ## 许可证
 
