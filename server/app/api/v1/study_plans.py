@@ -13,14 +13,52 @@ from app.schemas.study_plan import (
 from app.models.question import Question
 from app.models.subject import KnowledgePoint
 from app.models.error_question import ErrorQuestion, MasteryLevel
-from typing import List, Optional
+from app.engine.analyzer import WeakPointAnalyzer, StudyPlanGenerator
+from typing import List, Optional, Dict, Any
 from datetime import datetime, date as date_type, timedelta
-import random
 import uuid
 
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/study-plans", tags=["Study Plans"])
+
+
+# 各阶段里程碑模板（day 为该阶段内的第几天）
+PHASE_MILESTONES = {
+    "preparation": [
+        {"day": 7, "name": "第一周完成", "description": "完成备考准备与资料梳理"},
+        {"day": 14, "name": "准备阶段结束", "description": "进入基础复习"},
+    ],
+    "basic": [
+        {"day": 7, "name": "第一周完成", "description": "完成基础知识梳理"},
+        {"day": 15, "name": "第二周完成", "description": "完成第一轮全面复习"},
+        {"day": 30, "name": "基础阶段结束", "description": "进行阶段性测试"},
+    ],
+    "intensive": [
+        {"day": 10, "name": "第一阶段完成", "description": "完成专项强化"},
+        {"day": 25, "name": "第二阶段完成", "description": "完成综合提升"},
+        {"day": 40, "name": "强化阶段结束", "description": "进入冲刺模考"},
+    ],
+    "advanced": [
+        {"day": 7, "name": "冲刺开始", "description": "高频考点速记"},
+        {"day": 14, "name": "真题演练", "description": "完成近年真题"},
+        {"day": 20, "name": "最后冲刺", "description": "模拟考试+查漏补缺"},
+    ],
+    "mock_exam": [
+        {"day": 7, "name": "模拟中期", "description": "完成中期模考"},
+        {"day": 14, "name": "模拟结束", "description": "全真模拟复盘"},
+    ],
+    "review": [
+        {"day": 7, "name": "回顾一周", "description": "薄弱点复盘"},
+        {"day": 14, "name": "回顾结束", "description": "巩固收尾"},
+    ],
+}
+
+
+def _compute_milestones(phase: str, total_days: int) -> List[Dict[str, Any]]:
+    """根据阶段与总天数计算里程碑节点。"""
+    ms = PHASE_MILESTONES.get(phase, PHASE_MILESTONES["basic"])
+    return [m for m in ms if m["day"] <= total_days]
 
 
 def _build_plan_response(plan: StudyPlan, tasks: List[PlanTask]) -> dict:
@@ -63,6 +101,7 @@ def _build_plan_response(plan: StudyPlan, tasks: List[PlanTask]) -> dict:
         "completed_tasks": plan.completed_tasks,
         "total_days": total_days,
         "completed_days": 0,
+        "milestones": _compute_milestones(plan.phase, total_days),
         "tasks": [
             {
                 "id": t.id,
@@ -128,35 +167,65 @@ class StudyPlanGenerateParams(BaseModel):
     phase: str = "basic"
 
 
-TASK_TYPE_TITLES = {
-    "practice": ["专项练习", "巩固练习", "强化训练", "综合练习"],
-    "review": ["知识点回顾", "章节复习", "概念梳理", "重点复习"],
-    "error_review": ["错题回顾", "易错点突破", "错误分析", "错题重做"],
-}
-
-
 @router.post("/generate", status_code=status.HTTP_201_CREATED)
 async def generate_study_plan(
     params: StudyPlanGenerateParams,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Auto-generate a study plan with daily tasks."""
+    """基于测试结果自动生成薄弱点驱动的个性化学习计划。"""
     total_days = (params.end_date - params.start_date).days + 1
 
-    # Fetch distinct knowledge_point_ids from questions for the subject
-    kp_result = await db.execute(
-        select(Question.knowledge_point_id)
-        .where(
-            Question.subject_id == params.subject_id,
-            Question.knowledge_point_id.isnot(None),
-            Question.is_active == True,
-        )
-        .distinct()
+    # 1) 基于测试结果识别薄弱知识点
+    analyzer = WeakPointAnalyzer(db)
+    weak_points = await analyzer.analyze_user_weak_points(
+        str(current_user.id), subject_id=params.subject_id
     )
-    kp_ids = [row[0] for row in kp_result.fetchall()]
 
-    # Create the plan
+    # 2) 若无测试数据，回退到该科目大纲知识点（按 importance*frequency 排序），
+    #    保证即使尚未测试也能生成可用计划
+    if not weak_points:
+        kp_result = await db.execute(
+            select(KnowledgePoint).where(
+                KnowledgePoint.subject_id == params.subject_id,
+                KnowledgePoint.is_active == True,
+            )
+        )
+        for kp in kp_result.scalars().all():
+            imp = kp.importance or 1
+            freq = kp.frequency or 0
+            priority = (1 - 0.5) * (1 + freq / 5.0) * imp * 100
+            weak_points.append(
+                {
+                    "kp_id": str(kp.id),
+                    "name": kp.name,
+                    "accuracy": 0.5,
+                    "priority_score": round(priority, 2),
+                    "diagnosis": "尚未测试，按大纲重点安排复习",
+                }
+            )
+
+    # 3) 用规则引擎生成计划（阶段映射为引擎内部阶段）
+    engine_phase = {
+        "basic": "foundation",
+        "intensive": "reinforce",
+        "advanced": "sprint",
+        "preparation": "foundation",
+        "mock_exam": "sprint",
+        "review": "foundation",
+    }.get(params.phase, "foundation")
+
+    generator = StudyPlanGenerator(db)
+    plan_dict = await generator.generate_plan(
+        user_id=str(current_user.id),
+        weak_points=weak_points,
+        phase=engine_phase,
+        total_days=total_days,
+        daily_study_hours=params.daily_hours,
+        target_score=params.target_score,
+    )
+
+    # 4) 持久化计划
     plan = StudyPlan(
         user_id=str(current_user.id),
         subject_id=params.subject_id,
@@ -174,41 +243,50 @@ async def generate_study_plan(
     db.add(plan)
     await db.flush()
 
+    wp_priority = {wp["kp_id"]: wp.get("priority_score", 60) for wp in weak_points}
     tasks_to_add = []
-    task_types = list(TASK_TYPE_TITLES.keys())
-
-    for day_index in range(total_days):
-        # Generate 1-2 tasks per day
-        num_tasks = random.randint(1, 2)
-        for _ in range(num_tasks):
-            task_type = random.choice(task_types)
-            title = random.choice(TASK_TYPE_TITLES[task_type])
-            scheduled_date = datetime.combine(
-                params.start_date + timedelta(days=day_index), datetime.min.time()
-            )
-            # Assign random knowledge_point_ids (max 3)
-            selected_kps = random.sample(kp_ids, min(len(kp_ids), 3)) if kp_ids else None
-            task = PlanTask(
-                study_plan_id=plan.id,
-                type=task_type,
-                title=title,
-                description=f"第{day_index + 1}天 {title}",
-                scheduled_date=scheduled_date,
-                expected_duration=int(params.daily_hours * 60 / num_tasks),
-                priority=random.randint(1, 5),
-                day_index=day_index,
-                knowledge_point_ids=selected_kps,
-                status="pending",
-            )
-            tasks_to_add.append(task)
+    for t in plan_dict["daily_tasks"]:
+        kp_id = t.get("knowledge_point_id")
+        if kp_id:
+            prio = int(min(5, max(1, round(wp_priority.get(kp_id, 60) / 20))))
+        else:
+            prio = 3
+        task = PlanTask(
+            study_plan_id=plan.id,
+            type=t["type"],
+            title=t.get("description") or f"第{t['day_index']}天任务",
+            description=t.get("description"),
+            scheduled_date=datetime.combine(
+                params.start_date + timedelta(days=t["day_index"] - 1),
+                datetime.min.time(),
+            ),
+            expected_duration=int((t.get("hours") or params.daily_hours) * 60),
+            priority=prio,
+            day_index=t["day_index"],
+            knowledge_point_ids=[kp_id] if kp_id else None,
+            status=t.get("status", "pending"),
+        )
+        tasks_to_add.append(task)
 
     db.add_all(tasks_to_add)
     plan.total_tasks = len(tasks_to_add)
     await db.commit()
 
-    # Refresh to get created_at/updated_at
+    # 刷新以获取 created_at/updated_at
     await db.refresh(plan)
-    return _build_plan_response(plan, tasks_to_add)
+
+    resp = _build_plan_response(plan, tasks_to_add)
+    resp["weak_points"] = [
+        {
+            "kp_id": wp["kp_id"],
+            "kp_name": wp.get("name") or wp.get("kp_id"),
+            "accuracy": wp.get("accuracy", 0),
+            "priority_score": wp.get("priority_score", 0),
+            "diagnosis": wp.get("diagnosis", ""),
+        }
+        for wp in plan_dict.get("weak_points", [])[:10]
+    ]
+    return resp
 
 
 @router.get("/weak-points")
