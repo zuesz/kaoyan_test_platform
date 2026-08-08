@@ -16,10 +16,6 @@ import {
   ListItemText,
   ListItemIcon,
   Switch,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
   Divider,
   Alert,
   Dialog,
@@ -32,83 +28,91 @@ import {
   LinearProgress,
 } from '@mui/material'
 import {
-  Settings as SettingsIcon,
   Timer as TimerIcon,
   Notifications as NotificationsIcon,
   Storage as StorageIcon,
+  Settings as SettingsIcon,
   Backup as BackupIcon,
   Delete as DeleteIcon,
   CloudSync as CloudSyncIcon,
 } from '@mui/icons-material'
 
-export default function SettingsPage() {
-  const [settings, setSettings] = useState({
-    // 练习设置
-    practice: {
-      default_question_count: 10,
-      show_timer: true,
-      auto_save: true,
-      auto_save_interval: 30, // 秒
-      confirm_submit: true,
-      shuffle_options: false,
-    },
-    // 通知设置
-    notification: {
-      push_enabled: true,
-      sound_enabled: true,
-      vibration: true,
-      daily_reminder_time: '08:00',
-      exam_reminder_days: 7,
-    },
-    // 数据设置
-    data: {
-      auto_sync: true,
-      sync_interval: 30, // 分钟
-      cache_size: 500, // MB
-      offline_mode: true,
-    },
-    // 高级设置
-    advanced: {
-      debug_mode: false,
-      experimental_features: false,
-      analytics_enabled: true,
-    },
-  })
+// 设置数据存 localStorage（无后端对应）
+const SETTINGS_KEY = 'kaoyan_settings'
 
+function loadSettings() {
+  try {
+    return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')
+  } catch { return {} }
+}
+
+export default function SettingsPage() {
+  const [settings, setSettings] = useState<Record<string, any>>(loadSettings)
   const [clearDataDialog, setClearDataDialog] = useState(false)
   const [clearProgress, setClearProgress] = useState(false)
-  const [alert, setAlert] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
-    open: false,
-    message: '',
-    severity: 'success',
-  })
+  const [alert, setAlert] = useState({ open: false, message: '', severity: 'success' as 'success' | 'error' })
 
-  const handleSave = (section: string) => {
-    // TODO: 调用 API 保存
-    console.log(`保存 ${section} 设置:`, settings)
-    setAlert({ open: true, message: `${section} 设置已保存`, severity: 'success' })
+  const showAlert = (message: string, severity: 'success' | 'error' = 'success') => {
+    setAlert({ open: true, message, severity })
+  }
+
+  const saveSettings = (section: string) => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+    showAlert(`${section} 设置已保存`)
   }
 
   const handleClearData = () => {
     setClearProgress(true)
     setTimeout(() => {
+      localStorage.clear()
+      setSettings({})
       setClearProgress(false)
       setClearDataDialog(false)
-      setAlert({ open: true, message: '数据已清空', severity: 'success' })
+      showAlert('本地数据已清空')
     }, 2000)
   }
 
   const handleExportData = () => {
-    // TODO: 导出数据
-    console.log('导出数据')
-    setAlert({ open: true, message: '数据导出功能开发中', severity: 'success' })
+    // 导出所有 localStorage 数据
+    const data: Record<string, string> = {}
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key) data[key] = localStorage.getItem(key) || ''
+    }
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `kaoyan_settings_${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    showAlert('数据已导出')
+  }
+
+  // 设置访问器（有默认值）
+  const sg = (path: string, def: any) => {
+    const parts = path.split('.')
+    let cur: any = settings
+    for (const p of parts) { cur = cur?.[p]; if (cur === undefined) break }
+    return cur !== undefined ? cur : def
+  }
+  const sup = (path: string, val: any) => {
+    const parts = path.split('.')
+    setSettings((prev: any) => {
+      const next = { ...prev }
+      let cur = next
+      for (let i = 0; i < parts.length - 1; i++) {
+        cur[parts[i]] = { ...cur[parts[i]] }
+        cur = cur[parts[i]]
+      }
+      cur[parts[parts.length - 1]] = val
+      return next
+    })
   }
 
   return (
     <Container maxWidth="lg" sx={{ py: 4 }}>
-      <Typography variant="h4" component="h1" gutterBottom>
-        设置
-      </Typography>
+      <Typography variant="h4" component="h1" gutterBottom>设置</Typography>
 
       <Grid container spacing={3}>
         {/* 练习设置 */}
@@ -123,69 +127,42 @@ export default function SettingsPage() {
                 <ListItem>
                   <ListItemText
                     primary="默认题目数量"
-                    secondary={`每次练习默认题目数: ${settings.practice.default_question_count} 题`}
+                    secondary={`每次练习默认题目数: ${sg('practice.default_question_count', 10)} 题`}
                   />
                   <Slider
-                    value={settings.practice.default_question_count}
-                    onChange={(_, v) => setSettings({
-                      ...settings,
-                      practice: { ...settings.practice, default_question_count: v as number }
-                    })}
-                    min={5}
-                    max={50}
-                    step={5}
-                    marks
-                    sx={{ width: 200 }}
+                    value={sg('practice.default_question_count', 10)}
+                    onChange={(_, v) => sup('practice.default_question_count', v as number)}
+                    min={5} max={50} step={5} marks sx={{ width: 200 }}
                   />
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemText primary="显示计时器" secondary="练习页面显示已用时间" />
-                  <Switch
-                    checked={settings.practice.show_timer}
-                    onChange={(e) => setSettings({
-                      ...settings,
-                      practice: { ...settings.practice, show_timer: e.target.checked }
-                    })}
-                  />
+                  <Switch checked={sg('practice.show_timer', true)}
+                    onChange={(e) => sup('practice.show_timer', e.target.checked)} />
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemText primary="自动保存" secondary="答题过程自动保存" />
-                  <Switch
-                    checked={settings.practice.auto_save}
-                    onChange={(e) => setSettings({
-                      ...settings,
-                      practice: { ...settings.practice, auto_save: e.target.checked }
-                    })}
-                  />
+                  <Switch checked={sg('practice.auto_save', true)}
+                    onChange={(e) => sup('practice.auto_save', e.target.checked)} />
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemText primary="确认提交" secondary="提交前显示确认对话框" />
-                  <Switch
-                    checked={settings.practice.confirm_submit}
-                    onChange={(e) => setSettings({
-                      ...settings,
-                      practice: { ...settings.practice, confirm_submit: e.target.checked }
-                    })}
-                  />
+                  <Switch checked={sg('practice.confirm_submit', true)}
+                    onChange={(e) => sup('practice.confirm_submit', e.target.checked)} />
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemText primary="打乱选项" secondary="每次显示打乱选项顺序" />
-                  <Switch
-                    checked={settings.practice.shuffle_options}
-                    onChange={(e) => setSettings({
-                      ...settings,
-                      practice: { ...settings.practice, shuffle_options: e.target.checked }
-                    })}
-                  />
+                  <Switch checked={sg('practice.shuffle_options', false)}
+                    onChange={(e) => sup('practice.shuffle_options', e.target.checked)} />
                 </ListItem>
               </List>
             </CardContent>
             <CardActions>
-              <Button onClick={() => handleSave('练习')}>保存设置</Button>
+              <Button onClick={() => saveSettings('练习')}>保存设置</Button>
             </CardActions>
           </Card>
         </Grid>
@@ -201,71 +178,44 @@ export default function SettingsPage() {
               <List>
                 <ListItem>
                   <ListItemText primary="启用推送通知" />
-                  <Switch
-                    checked={settings.notification.push_enabled}
-                    onChange={(e) => setSettings({
-                      ...settings,
-                      notification: { ...settings.notification, push_enabled: e.target.checked }
-                    })}
-                  />
+                  <Switch checked={sg('notification.push_enabled', true)}
+                    onChange={(e) => sup('notification.push_enabled', e.target.checked)} />
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemText primary="提示音" />
-                  <Switch
-                    checked={settings.notification.sound_enabled}
-                    onChange={(e) => setSettings({
-                      ...settings,
-                      notification: { ...settings.notification, sound_enabled: e.target.checked }
-                    })}
-                  />
+                  <Switch checked={sg('notification.sound_enabled', true)}
+                    onChange={(e) => sup('notification.sound_enabled', e.target.checked)} />
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemText primary="震动" />
-                  <Switch
-                    checked={settings.notification.vibration}
-                    onChange={(e) => setSettings({
-                      ...settings,
-                      notification: { ...settings.notification, vibration: e.target.checked }
-                    })}
-                  />
+                  <Switch checked={sg('notification.vibration', true)}
+                    onChange={(e) => sup('notification.vibration', e.target.checked)} />
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemText primary="每日提醒时间" />
-                  <TextField
-                    type="time"
-                    size="small"
-                    value={settings.notification.daily_reminder_time}
-                    onChange={(e) => setSettings({
-                      ...settings,
-                      notification: { ...settings.notification, daily_reminder_time: e.target.value }
-                    })}
-                    sx={{ width: 150 }}
-                  />
+                  <TextField type="time" size="small"
+                    value={sg('notification.daily_reminder_time', '08:00')}
+                    onChange={(e) => sup('notification.daily_reminder_time', e.target.value)} sx={{ width: 150 }} />
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemText
                     primary="考试提醒提前天数"
-                    secondary={`重要考试提前 ${settings.notification.exam_reminder_days} 天提醒`}
+                    secondary={`重要考试提前 ${sg('notification.exam_reminder_days', 7)} 天提醒`}
                   />
                   <Slider
-                    value={settings.notification.exam_reminder_days}
-                    onChange={(_, v) => setSettings({
-                      ...settings,
-                      notification: { ...settings.notification, exam_reminder_days: v as number }
-                    })}
-                    min={1}
-                    max={30}
-                    sx={{ width: 150 }}
+                    value={sg('notification.exam_reminder_days', 7)}
+                    onChange={(_, v) => sup('notification.exam_reminder_days', v as number)}
+                    min={1} max={30} sx={{ width: 150 }}
                   />
                 </ListItem>
               </List>
             </CardContent>
             <CardActions>
-              <Button onClick={() => handleSave('通知')}>保存设置</Button>
+              <Button onClick={() => saveSettings('通知')}>保存设置</Button>
             </CardActions>
           </Card>
         </Grid>
@@ -281,51 +231,30 @@ export default function SettingsPage() {
               <List>
                 <ListItem>
                   <ListItemIcon><CloudSyncIcon /></ListItemIcon>
-                  <ListItemText
-                    primary="自动同步"
-                    secondary={`每 ${settings.data.sync_interval} 分钟同步一次`}
-                  />
-                  <Switch
-                    checked={settings.data.auto_sync}
-                    onChange={(e) => setSettings({
-                      ...settings,
-                      data: { ...settings.data, auto_sync: e.target.checked }
-                    })}
-                  />
+                  <ListItemText primary="自动同步" secondary={`每 ${sg('data.sync_interval', 30)} 分钟同步一次`} />
+                  <Switch checked={sg('data.auto_sync', true)}
+                    onChange={(e) => sup('data.auto_sync', e.target.checked)} />
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemIcon><BackupIcon /></ListItemIcon>
                   <ListItemText primary="导出数据" secondary="导出所有学习记录和设置" />
-                  <Button variant="outlined" size="small" onClick={handleExportData}>
-                    导出
-                  </Button>
+                  <Button variant="outlined" size="small" onClick={handleExportData}>导出</Button>
                 </ListItem>
                 <Divider />
                 <ListItem>
-                  <ListItemText
-                    primary="本地缓存"
-                    secondary="当前占用约 128 MB"
-                  />
-                  <Button variant="outlined" size="small" color="warning">
-                    清理
-                  </Button>
+                  <ListItemText primary="本地缓存" secondary="当前占用约 128 MB" />
+                  <Button variant="outlined" size="small" color="warning" onClick={() => {
+                    // 清理 localStorage 中的缓存
+                    localStorage.removeItem('kaoyan_cache')
+                    showAlert('缓存已清理')
+                  }}>清理</Button>
                 </ListItem>
                 <Divider />
                 <ListItem>
                   <ListItemIcon><DeleteIcon color="error" /></ListItemIcon>
-                  <ListItemText
-                    primary="清空数据"
-                    secondary="删除所有本地缓存数据"
-                  />
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    color="error"
-                    onClick={() => setClearDataDialog(true)}
-                  >
-                    清空
-                  </Button>
+                  <ListItemText primary="清空数据" secondary="删除所有本地缓存数据" />
+                  <Button variant="outlined" size="small" color="error" onClick={() => setClearDataDialog(true)}>清空</Button>
                 </ListItem>
               </List>
             </CardContent>
@@ -371,12 +300,10 @@ export default function SettingsPage() {
       </Grid>
 
       {/* 清空数据确认对话框 */}
-      <Dialog open={clearDataDialog} onClose={() => setClearDataDialog(false)}>
+      <Dialog open={clearDataDialog} onClose={() => !clearProgress && setClearDataDialog(false)}>
         <DialogTitle>确认清空数据</DialogTitle>
         <DialogContent>
-          <Alert severity="warning" sx={{ mb: 2 }}>
-            此操作将删除所有本地缓存数据，包括：
-          </Alert>
+          <Alert severity="warning" sx={{ mb: 2 }}>此操作将删除所有本地缓存数据，包括：</Alert>
           <List dense>
             <ListItem>• 浏览器缓存的题目数据</ListItem>
             <ListItem>• 未同步的答题记录</ListItem>
@@ -394,23 +321,13 @@ export default function SettingsPage() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setClearDataDialog(false)} disabled={clearProgress}>取消</Button>
-          <Button onClick={handleClearData} color="error" variant="contained" disabled={clearProgress}>
-            确认清空
-          </Button>
+          <Button onClick={handleClearData} color="error" variant="contained" disabled={clearProgress}>确认清空</Button>
         </DialogActions>
       </Dialog>
 
       {/* 提示消息 */}
       {alert.open && (
-        <Box
-          sx={{
-            position: 'fixed',
-            bottom: 20,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 9999,
-          }}
-        >
+        <Box sx={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', zIndex: 9999 }}>
           <Alert severity={alert.severity} onClose={() => setAlert({ ...alert, open: false })}>
             {alert.message}
           </Alert>
