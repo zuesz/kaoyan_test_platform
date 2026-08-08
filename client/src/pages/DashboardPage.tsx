@@ -35,6 +35,7 @@ import {
   getRecentTests,
   getWeakPoints,
   getSelectedSubjects,
+  getStudyOverview,
   TodayTask,
   RecentTest,
   WeakPoint,
@@ -57,13 +58,13 @@ export default function DashboardPage() {
       getRecentTests(5),
       getWeakPoints(),
       getSelectedSubjects(),
-    ]).then(([tasks, tests, weak, subjects]) => {
+      getStudyOverview(),
+    ]).then(([tasks, tests, weak, subjects, overview]) => {
       setTodayTasks(tasks)
       setRecentTests(tests)
       setWeakPoints(weak)
       setSelectedSubjects(subjects)
-      // 从 tasks 聚合 stats（复用 todayTasks 作为数据源）
-      setDashStats({})
+      setDashStats(overview)
       setLoading(false)
     }).catch(() => setLoading(false))
   }, [])
