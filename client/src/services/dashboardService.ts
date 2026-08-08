@@ -108,34 +108,3 @@ export async function updateTaskStatus(taskId: string, status: string): Promise<
     console.error('Failed to update task:', error)
   }
 }
-
-// 模拟数据
-function getMockDashboardData(): DashboardData {
-  return {
-    stats: {
-      total_questions: 156,
-      mastered: 128,
-      error_count: 25,
-      accuracy: 82,
-      total_time: 360,
-      streak_days: 12,
-    },
-    today_tasks: [
-      { id: '1', title: '复习极限知识点', type: 'review', status: 'completed' },
-      { id: '2', title: '完成 10 道导数练习题', type: 'practice', status: 'completed' },
-      { id: '3', title: '回顾错题本', type: 'error_review', status: 'pending' },
-      { id: '4', title: '模拟测试一套', type: 'mock_test', status: 'pending' },
-    ],
-    recent_tests: [
-      { id: '1', title: '高等数学-极限单元测试', date: '2026-08-03', score: 85, total_score: 100, mode: 'MOCK_EXAM' },
-      { id: '2', title: '线性代数-矩阵测试', date: '2026-08-02', score: 72, total_score: 100, mode: 'PRACTICE' },
-      { id: '3', title: '概率论-随机变量', date: '2026-08-01', score: 90, total_score: 100, mode: 'CHAPTER_TEST' },
-    ],
-    weak_points: [
-      { id: '1', name: '极限', accuracy: 55, priority: 85 },
-      { id: '2', name: '微分方程', accuracy: 62, priority: 75 },
-      { id: '3', name: '线性代数', accuracy: 78, priority: 45 },
-    ],
-    selected_subjects: ['政治', '英语（一）', '数学（一）', '408计算机'],
-  }
-}
