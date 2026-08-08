@@ -78,6 +78,20 @@ import {
   PolarRadiusAxis,
   Radar,
 } from 'recharts'
+import {
+  getTestHistory,
+  getHistoryStats,
+  getMonthlyStats,
+  getKnowledgeMastery,
+  getTypeDistribution,
+  deleteTestRecord,
+  exportHistory,
+  TestRecord as ApiTestRecord,
+  HistoryStats,
+  MonthlyStat as ApiMonthlyStat,
+  KnowledgeMastery,
+  TypeDistribution,
+} from '../services/historyService'
 
 interface TestRecord {
   id: string
@@ -107,32 +121,42 @@ const COLORS = ['#1976d2', '#4caf50', '#ff9800', '#f44336', '#9c27b0', '#00bcd4'
 export default function HistoryPage() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
-  const [records, setRecords] = useState<TestRecord[]>([])
+  const [records, setRecords] = useState<ApiTestRecord[]>([])
+  const [total, setTotal] = useState(0)
   const [page, setPage] = useState(0)
   const [rowsPerPage, setRowsPerPage] = useState(10)
   const [searchKeyword, setSearchKeyword] = useState('')
   const [filterMode, setFilterMode] = useState<string>('all')
   const [tab, setTab] = useState(0)
-  const [detailDialog, setDetailDialog] = useState<TestRecord | null>(null)
-  const [stats, setStats] = useState({
-    total_tests: 45,
-    total_questions: 1250,
-    avg_accuracy: 78.5,
-    total_time: 360,
-    best_score: 95,
-    improvement: 12.5,
+  const [detailDialog, setDetailDialog] = useState<ApiTestRecord | null>(null)
+  const [stats, setStats] = useState<HistoryStats>({
+    total_tests: 0,
+    total_questions: 0,
+    avg_accuracy: 0,
+    total_time: 0,
+    best_score: 0,
+    improvement: 0,
   })
-
-  useEffect(() => {
-    loadRecords()
-  }, [page, rowsPerPage, filterMode])
+  const [monthlyData, setMonthlyData] = useState<ApiMonthlyStat[]>([])
+  const [knowledgeData, setKnowledgeData] = useState<KnowledgeMastery[]>([])
+  const [typeData, setTypeData] = useState<TypeDistribution[]>([])
 
   const loadRecords = async () => {
     setLoading(true)
     try {
-      // TODO: 调用真实 API
-      await new Promise(resolve => setTimeout(resolve, 500))
-      setRecords(mockRecords)
+      const [recResult, statsResult, monthlyResult, masteryResult, typeResult] = await Promise.all([
+        getTestHistory({ page: page + 1, page_size: rowsPerPage, mode: filterMode === 'all' ? undefined : filterMode }),
+        getHistoryStats(),
+        getMonthlyStats(),
+        getKnowledgeMastery(),
+        getTypeDistribution(),
+      ])
+      setRecords(recResult.data)
+      setTotal(recResult.total)
+      setStats(statsResult)
+      setMonthlyData(monthlyResult)
+      setKnowledgeData(masteryResult)
+      setTypeData(typeResult)
     } catch (error) {
       console.error('加载记录失败:', error)
     } finally {
@@ -140,47 +164,34 @@ export default function HistoryPage() {
     }
   }
 
-  const handleViewDetail = (record: TestRecord) => {
+  useEffect(() => {
+    loadRecords()
+  }, [page, rowsPerPage, filterMode])
+
+  const handleViewDetail = (record: ApiTestRecord) => {
     setDetailDialog(record)
   }
 
   const handleDelete = async (id: string) => {
-    // TODO: 调用 API 删除
-    setRecords(prev => prev.filter(r => r.id !== id))
+    try {
+      await deleteTestRecord(id)
+      setRecords(prev => prev.filter(r => r.id !== id))
+      setTotal(prev => prev - 1)
+    } catch (error) {
+      console.error('删除记录失败:', error)
+    }
   }
 
-  const filteredRecords = records.filter(r => {
+  const filteredRecords = records.filter((r: any) => {
     if (filterMode !== 'all' && r.mode !== filterMode) return false
-    if (searchKeyword && !r.subject.toLowerCase().includes(searchKeyword.toLowerCase())) return false
+    if (searchKeyword) {
+      const sub = (r.subject || r.title || '').toLowerCase()
+      if (!sub.includes(searchKeyword.toLowerCase())) return false
+    }
     return true
   })
 
-  // 模拟月度数据
-  const monthlyData: MonthlyStat[] = [
-    { month: '5月', tests: 12, questions: 320, accuracy: 65, time_spent: 80 },
-    { month: '6月', tests: 15, questions: 380, accuracy: 70, time_spent: 95 },
-    { month: '7月', tests: 18, questions: 450, accuracy: 75, time_spent: 110 },
-    { month: '8月', tests: 8, questions: 200, accuracy: 78, time_spent: 50 },
-  ]
-
-  // 知识点掌握度数据
-  const knowledgeData = [
-    { subject: '极限', score: 75, fullMark: 100 },
-    { subject: '导数', score: 82, fullMark: 100 },
-    { subject: '积分', score: 68, fullMark: 100 },
-    { subject: '微分方程', score: 55, fullMark: 100 },
-    { subject: '线性代数', score: 80, fullMark: 100 },
-    { subject: '概率论', score: 72, fullMark: 100 },
-  ]
-
-  // 题型分布
-  const typeData = [
-    { name: '单选题', value: 35, color: '#1976d2' },
-    { name: '多选题', value: 20, color: '#4caf50' },
-    { name: '判断题', value: 15, color: '#ff9800' },
-    { name: '填空题', value: 20, color: '#9c27b0' },
-    { name: '解答题', value: 10, color: '#00bcd4' },
-  ]
+  // 真实数据由 loadRecords 从后端加载
 
   return (
     <Container maxWidth="lg" sx={{ py: 4 }}>
@@ -357,7 +368,7 @@ export default function HistoryPage() {
             <TablePagination
               rowsPerPageOptions={[10, 25, 50]}
               component="div"
-              count={filteredRecords.length}
+              count={total}
               rowsPerPage={rowsPerPage}
               page={page}
               onPageChange={(_, p) => setPage(p)}
@@ -593,49 +604,3 @@ function formatTime(seconds: number): string {
   if (minutes > 0) return `${minutes}m ${secs}s`
   return `${secs}s`
 }
-
-// 模拟数据
-const mockRecords: TestRecord[] = [
-  {
-    id: '1',
-    mode: 'MOCK_EXAM',
-    subject: '高等数学-极限与连续',
-    question_count: 20,
-    score: 88,
-    total_score: 100,
-    correct_count: 17,
-    total_questions: 20,
-    time_spent: 2700,
-    accuracy: 85,
-    created_at: '2026-08-03T10:00:00',
-    weak_points: ['微分方程'],
-  },
-  {
-    id: '2',
-    mode: 'PRACTICE',
-    subject: '线性代数-矩阵',
-    question_count: 10,
-    score: 90,
-    total_score: 100,
-    correct_count: 9,
-    total_questions: 10,
-    time_spent: 1200,
-    accuracy: 90,
-    created_at: '2026-08-02T15:00:00',
-    weak_points: [],
-  },
-  {
-    id: '3',
-    mode: 'CHAPTER_TEST',
-    subject: '概率论-随机变量',
-    question_count: 15,
-    score: 78,
-    total_score: 100,
-    correct_count: 12,
-    total_questions: 15,
-    time_spent: 1800,
-    accuracy: 80,
-    created_at: '2026-08-01T09:00:00',
-    weak_points: ['正态分布'],
-  },
-]

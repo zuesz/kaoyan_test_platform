@@ -47,52 +47,56 @@ export interface DashboardData {
 // 获取仪表盘数据
 export async function getDashboardData(): Promise<DashboardData> {
   const response = await api.get('/dashboard')
-  return response.data
+  // 兼容 {data: {data: {...}}} 双层嵌套
+  const payload = response.data
+  if (payload?.data?.data) return payload.data
+  if (payload?.data) return payload.data
+  return payload || { stats: {} as any, today_tasks: [], recent_tests: [], weak_points: [], selected_subjects: [] }
 }
 
 // 获取学习概览
 export async function getStudyOverview(): Promise<DashboardStats> {
   const response = await api.get('/dashboard/overview')
-  return response.data
+  const payload = response.data
+  if (payload?.data?.data) return payload.data
+  if (payload?.data) return payload.data
+  return payload || { total_questions: 0, mastered: 0, error_count: 0, accuracy: 0, total_time: 0, streak_days: 0 }
 }
 
 // 获取今日任务
 export async function getTodayTasks(): Promise<TodayTask[]> {
   const response = await api.get('/dashboard/tasks/today')
-  return response.data || []
+  const payload = response.data
+  if (payload?.data) return Array.isArray(payload.data) ? payload.data : []
+  return Array.isArray(payload) ? payload : []
 }
 
 // 获取最近测试
 export async function getRecentTests(limit: number = 5): Promise<RecentTest[]> {
   const response = await api.get('/dashboard/tests/recent', { params: { limit } })
-  return response.data || []
+  const payload = response.data
+  if (payload?.data) return Array.isArray(payload.data) ? payload.data : []
+  return Array.isArray(payload) ? payload : []
 }
 
 // 获取薄弱知识点
 export async function getWeakPoints(): Promise<WeakPoint[]> {
   try {
     const response = await api.get('/study-plans/weak-points')
-    return response.data || []
+    return Array.isArray(response.data) ? response.data : []
   } catch (error) {
-    return [
-      { id: '1', name: '极限', accuracy: 55, priority: 85 },
-      { id: '2', name: '微分方程', accuracy: 62, priority: 75 },
-      { id: '3', name: '线性代数', accuracy: 78, priority: 45 },
-    ]
+    return []
   }
 }
 
 // 获取已选科目
 export async function getSelectedSubjects(): Promise<string[]> {
   try {
-    const response = await api.get('/subjects/selection')
-    const selection = response.data
-    if (selection?.subjects) {
-      return selection.subjects.map((s: any) => s.name)
-    }
-    return []
+    const response = await api.get('/subjects')
+    const items = Array.isArray(response.data) ? response.data : []
+    return items.map((s: any) => s.name || String(s)).filter(Boolean)
   } catch (error) {
-    return ['政治', '英语（一）', '数学（一）', '408计算机']
+    return []
   }
 }
 

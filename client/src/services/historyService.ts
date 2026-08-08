@@ -57,13 +57,15 @@ export async function getTestHistory(params?: {
 }): Promise<{ data: TestRecord[]; total: number }> {
   try {
     const response = await api.get('/tests/sessions/history', { params })
-    return response.data.data || { data: [], total: 0 }
+    // 响应体是 {items:[], total} 或 {data:[], total}
+    const payload = response.data
+    const items = Array.isArray(payload?.items) ? payload.items
+             : Array.isArray(payload?.data) ? payload.data
+             : []
+    const total = typeof payload?.total === 'number' ? payload.total : items.length
+    return { data: items, total }
   } catch (error) {
-    // 返回模拟数据
-    return {
-      data: getMockRecords(),
-      total: 45,
-    }
+    return { data: [], total: 0 }
   }
 }
 
@@ -71,11 +73,9 @@ export async function getTestHistory(params?: {
 export async function getTestRecordDetail(id: string): Promise<TestRecord | null> {
   try {
     const response = await api.get(`/tests/sessions/${id}`)
-    return response.data.data
+    return response.data || null
   } catch (error) {
-    // 从模拟数据中查找
-    const mockRecord = getMockRecords().find(r => r.id === id)
-    return mockRecord || null
+    return null
   }
 }
 
@@ -83,15 +83,17 @@ export async function getTestRecordDetail(id: string): Promise<TestRecord | null
 export async function getHistoryStats(): Promise<HistoryStats> {
   try {
     const response = await api.get('/tests/sessions/stats')
-    return response.data.data
+    // raw: {data: {total_tests, avg_accuracy, ...}} → 取内层
+    const payload = response.data
+    return (payload?.data && typeof payload.data === 'object') ? payload.data : (payload || {})
   } catch (error) {
     return {
-      total_tests: 45,
-      total_questions: 1250,
-      avg_accuracy: 78.5,
-      total_time: 360,
-      best_score: 95,
-      improvement: 12.5,
+      total_tests: 0,
+      total_questions: 0,
+      avg_accuracy: 0,
+      total_time: 0,
+      best_score: 0,
+      improvement: 0,
     }
   }
 }
@@ -100,14 +102,14 @@ export async function getHistoryStats(): Promise<HistoryStats> {
 export async function getMonthlyStats(): Promise<MonthlyStat[]> {
   try {
     const response = await api.get('/tests/sessions/monthly-stats')
-    return response.data.data || []
+    const payload = response.data
+    // {data:[{month,...}]} 或 {items:[...]} 或直接是数组
+    return Array.isArray(payload?.data) ? payload.data
+         : Array.isArray(payload?.items) ? payload.items
+         : Array.isArray(payload) ? payload
+         : []
   } catch (error) {
-    return [
-      { month: '5月', tests: 12, questions: 320, accuracy: 65, time_spent: 80 },
-      { month: '6月', tests: 15, questions: 380, accuracy: 70, time_spent: 95 },
-      { month: '7月', tests: 18, questions: 450, accuracy: 75, time_spent: 110 },
-      { month: '8月', tests: 8, questions: 200, accuracy: 78, time_spent: 50 },
-    ]
+    return []
   }
 }
 
@@ -115,16 +117,9 @@ export async function getMonthlyStats(): Promise<MonthlyStat[]> {
 export async function getKnowledgeMastery(): Promise<KnowledgeMastery[]> {
   try {
     const response = await api.get('/dashboard/knowledge-mastery')
-    return response.data.data || []
+    return Array.isArray(response.data) ? response.data : []
   } catch (error) {
-    return [
-      { subject: '极限', score: 75, fullMark: 100 },
-      { subject: '导数', score: 82, fullMark: 100 },
-      { subject: '积分', score: 68, fullMark: 100 },
-      { subject: '微分方程', score: 55, fullMark: 100 },
-      { subject: '线性代数', score: 80, fullMark: 100 },
-      { subject: '概率论', score: 72, fullMark: 100 },
-    ]
+    return []
   }
 }
 
@@ -132,15 +127,13 @@ export async function getKnowledgeMastery(): Promise<KnowledgeMastery[]> {
 export async function getTypeDistribution(): Promise<TypeDistribution[]> {
   try {
     const response = await api.get('/tests/sessions/type-distribution')
-    return response.data.data || []
+    const payload = response.data
+    return Array.isArray(payload?.data) ? payload.data
+         : Array.isArray(payload?.items) ? payload.items
+         : Array.isArray(payload) ? payload
+         : []
   } catch (error) {
-    return [
-      { name: '单选题', value: 35, color: '#1976d2' },
-      { name: '多选题', value: 20, color: '#4caf50' },
-      { name: '判断题', value: 15, color: '#ff9800' },
-      { name: '填空题', value: 20, color: '#9c27b0' },
-      { name: '解答题', value: 10, color: '#00bcd4' },
-    ]
+    return []
   }
 }
 

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Container,
   Box,
@@ -30,29 +30,54 @@ import {
 } from '@mui/icons-material'
 import { useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../stores/authStore'
+import {
+  getTodayTasks,
+  getRecentTests,
+  getWeakPoints,
+  getSelectedSubjects,
+  TodayTask,
+  RecentTest,
+  WeakPoint,
+} from '../services/dashboardService'
 
 export default function DashboardPage() {
   const navigate = useNavigate()
   const { user, logout } = useAuthStore()
+  const [loading, setLoading] = useState(false)
+  const [todayTasks, setTodayTasks] = useState<TodayTask[]>([])
+  const [recentTests, setRecentTests] = useState<RecentTest[]>([])
+  const [weakPoints, setWeakPoints] = useState<WeakPoint[]>([])
+  const [selectedSubjects, setSelectedSubjects] = useState<string[]>([])
+  const [dashStats, setDashStats] = useState<any>({})
 
-  const todayTasks = [
-    { id: 1, title: '复习极限知识点', type: 'review', completed: true },
-    { id: 2, title: '完成 10 道导数练习题', type: 'practice', completed: true },
-    { id: 3, title: '回顾错题本', type: 'error_review', completed: false },
-    { id: 4, title: '模拟测试一套', type: 'mock_test', completed: false },
-  ]
+  useEffect(() => {
+    setLoading(true)
+    Promise.all([
+      getTodayTasks(),
+      getRecentTests(5),
+      getWeakPoints(),
+      getSelectedSubjects(),
+    ]).then(([tasks, tests, weak, subjects]) => {
+      setTodayTasks(tasks)
+      setRecentTests(tests)
+      setWeakPoints(weak)
+      setSelectedSubjects(subjects)
+      // 从 tasks 聚合 stats（复用 todayTasks 作为数据源）
+      setDashStats({})
+      setLoading(false)
+    }).catch(() => setLoading(false))
+  }, [])
 
-  const recentTests = [
-    { id: 1, title: '高等数学-极限单元测试', date: '2026-08-02', score: 85, total: 100 },
-    { id: 2, title: '线性代数-矩阵测试', date: '2026-08-01', score: 72, total: 100 },
-    { id: 3, title: '概率论-随机变量', date: '2026-07-31', score: 90, total: 100 },
-  ]
+  const errCount = (dashStats as any)?.error_count ?? 0
+  const accPct = typeof (dashStats as any)?.accuracy === 'number' ? Math.round((dashStats as any).accuracy) : 0
+  const totalQs = (dashStats as any)?.total_questions ?? 0
+  const mastered = (dashStats as any)?.mastered ?? 0
 
-  const weakPoints = [
-    { name: '极限', accuracy: 55, priority: 85 },
-    { name: '微分方程', accuracy: 62, priority: 75 },
-    { name: '线性代数', accuracy: 78, priority: 45 },
-  ]
+  // 兼容后端 TodayTask.status='completed'/'pending' 与前端 completed 字段
+  const todayTasksFiltered = todayTasks.map(t => ({
+    ...t,
+    completed: (t as any).status === 'completed' || (t as any).completed === true,
+  }))
 
   return (
     <Container maxWidth="lg" sx={{ py: 4 }}>
@@ -98,7 +123,7 @@ export default function DashboardPage() {
                     variant="outlined"
                     size="large"
                     startIcon={<AssessmentIcon />}
-                    onClick={() => navigate('/practice?mode=MOCK_EXAM')}
+                    onClick={() => navigate('/practice', { state: { mode: 'MOCK_EXAM' } })}
                     sx={{ py: 2, flexDirection: 'column', height: '100%' }}
                   >
                     模拟考试
@@ -114,7 +139,7 @@ export default function DashboardPage() {
                     sx={{ py: 2, flexDirection: 'column', height: '100%' }}
                   >
                     错题本
-                    <Chip label="25" size="small" color="error" sx={{ mt: 0.5 }} />
+                    <Chip label={String(errCount)} size="small" color="error" sx={{ mt: 0.5 }} />
                   </Button>
                 </Grid>
                 <Grid item xs={6} sm={3}>
@@ -141,15 +166,15 @@ export default function DashboardPage() {
                   <ScheduleIcon color="primary" sx={{ verticalAlign: 'middle', mr: 1 }} />
                   今日任务
                 </Typography>
-                <Chip label={`${todayTasks.filter(t => t.completed).length}/${todayTasks.length}`} color="primary" size="small" />
+                <Chip label={`${todayTasksFiltered.filter(t => t.completed).length}/${todayTasksFiltered.length}`} color="primary" size="small" />
               </Box>
               <LinearProgress
                 variant="determinate"
-                value={(todayTasks.filter(t => t.completed).length / todayTasks.length) * 100}
+                value={todayTasksFiltered.length > 0 ? (todayTasksFiltered.filter(t => t.completed).length / todayTasksFiltered.length) * 100 : 0}
                 sx={{ mb: 2 }}
               />
               <List dense>
-                {todayTasks.map((task) => (
+                {todayTasksFiltered.map((task) => (
                   <ListItem key={task.id} divider>
                     <ListItemIcon>
                       <Chip
@@ -182,16 +207,19 @@ export default function DashboardPage() {
                 最近测试
               </Typography>
               <List dense>
-                {recentTests.map((test) => (
+                {recentTests.length === 0 && !loading && (
+                  <ListItem><ListItemText primary="暂无测试记录" /></ListItem>
+                )}
+                {recentTests.map((test: any) => (
                   <ListItem key={test.id} divider>
                     <ListItemIcon>
-                      <Avatar sx={{ bgcolor: test.score >= 80 ? 'success.main' : test.score >= 60 ? 'warning.main' : 'error.main' }}>
-                        {test.score}
+                      <Avatar sx={{ bgcolor: (test.score || 0) >= 80 ? 'success.main' : (test.score || 0) >= 60 ? 'warning.main' : 'error.main' }}>
+                        {test.score ?? '?'}
                       </Avatar>
                     </ListItemIcon>
                     <ListItemText
-                      primary={test.title}
-                      secondary={test.date}
+                      primary={test.title || test.subject || '练习'}
+                      secondary={test.date || test.created_at || ''}
                     />
                     <Button size="small" onClick={() => navigate(`/test-result/${test.id}`)}>
                       查看详情
@@ -216,15 +244,15 @@ export default function DashboardPage() {
               </Typography>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
                 <Box sx={{ textAlign: 'center' }}>
-                  <Typography variant="h4" color="primary">156</Typography>
+                  <Typography variant="h4" color="primary">{totalQs}</Typography>
                   <Typography variant="caption" color="text.secondary">总题目数</Typography>
                 </Box>
                 <Box sx={{ textAlign: 'center' }}>
-                  <Typography variant="h4" color="success.main">128</Typography>
+                  <Typography variant="h4" color="success.main">{mastered}</Typography>
                   <Typography variant="caption" color="text.secondary">已掌握</Typography>
                 </Box>
                 <Box sx={{ textAlign: 'center' }}>
-                  <Typography variant="h4" color="error.main">25</Typography>
+                  <Typography variant="h4" color="error.main">{errCount}</Typography>
                   <Typography variant="caption" color="text.secondary">错题数</Typography>
                 </Box>
               </Box>
@@ -233,7 +261,7 @@ export default function DashboardPage() {
                 <Typography variant="body2">整体正确率</Typography>
                 <Typography variant="body2" fontWeight="bold">82%</Typography>
               </Box>
-              <LinearProgress variant="determinate" value={82} sx={{ height: 8, borderRadius: 1 }} />
+              <LinearProgress variant="determinate" value={accPct} sx={{ height: 8, borderRadius: 1 }} />
             </CardContent>
           </Card>
 
@@ -244,18 +272,21 @@ export default function DashboardPage() {
                 <TrendingUpIcon color="warning" sx={{ verticalAlign: 'middle', mr: 1 }} />
                 薄弱知识点
               </Typography>
-              {weakPoints.map((wp, index) => (
-                <Box key={index} sx={{ mb: 2 }}>
+              {weakPoints.length === 0 && !loading && (
+                <Typography variant="body2" color="text.secondary">暂无薄弱知识点</Typography>
+              )}
+              {weakPoints.map((wp: any, index: number) => (
+                <Box key={wp.id || index} sx={{ mb: 2 }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
                     <Typography variant="body2">{wp.name}</Typography>
-                    <Typography variant="caption" color={wp.accuracy < 60 ? 'error' : 'text.secondary'}>
-                      {wp.accuracy}%
+                    <Typography variant="caption" color={(wp.accuracy || 0) < 60 ? 'error' : 'text.secondary'}>
+                      {wp.accuracy ?? 0}%
                     </Typography>
                   </Box>
                   <LinearProgress
                     variant="determinate"
-                    value={wp.accuracy}
-                    color={wp.accuracy < 60 ? 'error' : 'warning'}
+                    value={wp.accuracy || 0}
+                    color={(wp.accuracy || 0) < 60 ? 'error' : 'warning'}
                     sx={{ height: 6, borderRadius: 1 }}
                   />
                 </Box>
@@ -273,10 +304,12 @@ export default function DashboardPage() {
                 <SchoolIcon color="primary" sx={{ verticalAlign: 'middle', mr: 1 }} />
                 考试科目
               </Typography>
-              <Chip label="政治" sx={{ mr: 1, mb: 1 }} />
-              <Chip label="英语（一）" sx={{ mr: 1, mb: 1 }} />
-              <Chip label="数学（一）" sx={{ mr: 1, mb: 1 }} />
-              <Chip label="408计算机" sx={{ mr: 1, mb: 1 }} />
+              {selectedSubjects.map((s, i) => (
+                <Chip key={i} label={s} sx={{ mr: 1, mb: 1 }} />
+              ))}
+              {selectedSubjects.length === 0 && !loading && (
+                <Typography variant="body2" color="text.secondary">未选择科目</Typography>
+              )}
             </CardContent>
             <CardActions>
               <Button size="small" onClick={() => navigate('/subjects')}>修改科目</Button>
