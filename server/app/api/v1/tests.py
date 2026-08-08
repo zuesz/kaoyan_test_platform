@@ -1,5 +1,6 @@
 """Test session management API endpoints."""
 import random
+import uuid
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
 from fastapi.responses import Response
@@ -578,6 +579,43 @@ async def submit_test_session(
     session.blank_count = blank_count
     session.score = score
     session.duration = duration
+
+    # Auto-add wrong answers to error question book
+    try:
+        from app.models.error_question import ErrorQuestion
+        for answer in answers:
+            if answer.is_correct or answer.is_blank:
+                continue
+            # Check if already recorded
+            existing = await db.execute(
+                select(ErrorQuestion).where(
+                    ErrorQuestion.user_id == user_id,
+                    ErrorQuestion.question_id == answer.question_id,
+                )
+            )
+            if existing.scalar_one_or_none():
+                continue
+            # Get question details
+            q_result = await db.execute(
+                select(Question).where(Question.id == answer.question_id)
+            )
+            question = q_result.scalar_one_or_none()
+            if not question:
+                continue
+            error_q = ErrorQuestion(
+                id=str(uuid.uuid4()),
+                user_id=user_id,
+                question_id=answer.question_id,
+                test_session_id=str(session.id),
+                user_answer=answer.user_answer,
+                wrong_answer=question.answer,
+            )
+            db.add(error_q)
+    except Exception as e:
+        # Non-fatal: don't fail submit if error-book write fails
+        import traceback
+        traceback.print_exc()
+        print(f"[error-book] write failed: {e!r}", flush=True)
 
     await db.commit()
     await db.refresh(session)
