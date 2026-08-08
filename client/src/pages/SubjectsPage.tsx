@@ -130,7 +130,6 @@ export default function SubjectsPage() {
     setError('')
     setSuccess(false)
     try {
-      // 持久化到 localStorage（无专用后端端点）
       localStorage.setItem('kaoyan_subject_selection', JSON.stringify(selection))
       setSuccess(true)
       setTimeout(() => navigate('/'), 1500)
@@ -139,6 +138,12 @@ export default function SubjectsPage() {
     } finally {
       setSaving(false)
     }
+  }
+
+  // 保存并直接开始练习
+  const handleSaveAndPractice = () => {
+    localStorage.setItem('kaoyan_subject_selection', JSON.stringify(selection))
+    navigate('/practice')
   }
 
   const publicSubjects = subjects.filter(s => s.category === '公共课')
@@ -326,6 +331,14 @@ export default function SubjectsPage() {
               disabled={saving}
             >
               {saving ? '保存中...' : '保存并继续'}
+            </Button>
+            <Button
+              variant="outlined"
+              fullWidth
+              sx={{ mt: 1 }}
+              onClick={handleSaveAndPractice}
+            >
+              保存并开始练习
             </Button>
           </Paper>
         </Grid>

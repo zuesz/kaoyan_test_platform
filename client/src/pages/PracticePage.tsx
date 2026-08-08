@@ -29,6 +29,10 @@ import {
   IconButton,
   AppBar,
   Toolbar,
+  Select,
+  MenuItem,
+  InputLabel,
+  CircularProgress,
 } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
@@ -48,6 +52,7 @@ import {
   TestSession as ApiTestSession,
   TEST_MODE_LABELS,
 } from '../services/testService'
+import { getSubjects, Subject } from '../services/subjectService'
 
 interface Question {
   id: string
@@ -97,6 +102,15 @@ export default function PracticePage() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [showConfirm, setShowConfirm] = useState(false)
   const [elapsedTime, setElapsedTime] = useState(0)
+
+  // 练习前配置状态
+  const [setupPhase, setSetupPhase] = useState(true)  // 还未选科目/模式
+  const [setupLoading, setSetupLoading] = useState(false)
+  const [setupError, setSetupError] = useState<string | null>(null)
+  const [availableSubjects, setAvailableSubjects] = useState<Subject[]>([])
+  const [practiceMode, setPracticeMode] = useState<'PRACTICE' | 'MOCK_EXAM' | 'CHAPTER_TEST'>('PRACTICE')
+  const [practiceSubject, setPracticeSubject] = useState<string>('')
+  const [practiceCount, setPracticeCount] = useState(10)
   
   // 加载/恢复测试
   useEffect(() => {
@@ -104,9 +118,10 @@ export default function PracticePage() {
       setLoading(true)
       setLoadError(null)
       try {
-        // 1) 优先恢复进行中的会话；2) 否则新开一场练习
+        // 1) 优先恢复进行中的会话
         let apiSession: ApiTestSession | null = await getCurrentSession()
         if (apiSession) {
+          setSetupPhase(false)
           const detail = await getSessionDetail(apiSession.id)
           setSession({
             id: apiSession.id,
@@ -115,7 +130,6 @@ export default function PracticePage() {
             mode: apiSession.mode,
           })
           setQuestions(detail.questions.map(mapQuestion))
-          // 恢复已保存的答案
           const saved: Record<string, any> = {}
           const savedSet: Record<string, boolean> = {}
           detail.answers.forEach((a: any) => {
@@ -133,20 +147,12 @@ export default function PracticePage() {
             setElapsedTime(Math.max(0, Math.floor((Date.now() - new Date(apiSession.started_at).getTime()) / 1000)))
           }
         } else {
-          const started = await startTest({
-            mode: 'PRACTICE',
-            subject_id: subjectId || undefined,
-            question_count: 10,
-            shuffle: true,
-          })
-          const detail = await getSessionDetail(started.id)
-          setSession({
-            id: started.id,
-            question_count: started.question_count ?? started.total_questions ?? detail.questions.length,
-            started_at: started.started_at,
-            mode: started.mode,
-          })
-          setQuestions(detail.questions.map(mapQuestion))
+          // 2) 无进行中会话 → 停在选科目配置页
+          setSetupPhase(true)
+          const subs = await getSubjects()
+          setAvailableSubjects(subs || [])
+          // URL 有 subjectId 时预选科目
+          if (subjectId) setPracticeSubject(subjectId)
         }
       } catch (e: any) {
         setLoadError(e?.response?.data?.detail || e?.message || String(e))
@@ -240,6 +246,153 @@ export default function PracticePage() {
   const qType = currentQuestion ? normalizeQuestionType(currentQuestion.type) : ''
   const answeredCount = Object.keys(answers).length
   const progress = questions.length > 0 ? (answeredCount / questions.length) * 100 : 0
+
+  // 开始练习
+  const handleStartPractice = async () => {
+    setSetupLoading(true)
+    setSetupError(null)
+    try {
+      const started = await startTest({
+        mode: practiceMode,
+        subject_id: practiceSubject || undefined,
+        question_count: practiceCount,
+        shuffle: true,
+      })
+      const detail = await getSessionDetail(started.id)
+      setSetupPhase(false)
+      setSession({
+        id: started.id,
+        question_count: started.question_count ?? started.total_questions ?? detail.questions.length,
+        started_at: started.started_at,
+        mode: started.mode,
+      })
+      setQuestions(detail.questions.map(mapQuestion))
+      setAnswers({})
+      setSavedAnswers({})
+      setCurrentIndex(0)
+      setElapsedTime(0)
+    } catch (e: any) {
+      setSetupError(e?.response?.data?.detail || e?.message || String(e))
+    } finally {
+      setSetupLoading(false)
+    }
+  }
+
+  // ===== 练习前：选科目/模式配置界面 =====
+  if (setupPhase) {
+    const MODE_OPTIONS = [
+      { value: 'PRACTICE',       label: '专项练习',  desc: '针对薄弱知识点强化训练' },
+      { value: 'CHAPTER_TEST',   label: '章节测试',  desc: '按章节检验学习效果' },
+      { value: 'MOCK_EXAM',      label: '模拟考试',  desc: '全真模拟，感受考试节奏' },
+    ]
+    const COUNT_OPTIONS = [5, 10, 15, 20, 30]
+    return (
+      <Box sx={{ minHeight: '100vh', bgcolor: '#f5f5f5', py: 4 }}>
+        <Container maxWidth="md">
+          <Typography variant="h4" gutterBottom>开始练习</Typography>
+          <Typography variant="body1" color="text.secondary" sx={{ mb: 4 }}>
+            选择练习模式和科目，开启你的学习之旅
+          </Typography>
+
+          {setupError && <Alert severity="error" sx={{ mb: 2 }}>{setupError}</Alert>}
+
+          {/* 练习模式 */}
+          <Paper sx={{ p: 3, mb: 3 }}>
+            <Typography variant="h6" gutterBottom>练习模式</Typography>
+            <Grid container spacing={2}>
+              {MODE_OPTIONS.map(opt => (
+                <Grid item xs={12} sm={4} key={opt.value}>
+                  <Card
+                    variant="outlined"
+                    sx={{
+                      cursor: 'pointer',
+                      borderColor: practiceMode === opt.value ? 'primary.main' : 'divider',
+                      bgcolor: practiceMode === opt.value ? 'action.selected' : 'transparent',
+                      '&:hover': { borderColor: 'primary.main' },
+                    }}
+                    onClick={() => setPracticeMode(opt.value as typeof practiceMode)}
+                  >
+                    <CardContent sx={{ pb: '8px !important' }}>
+                      <Typography variant="subtitle1" fontWeight={practiceMode === opt.value ? 700 : 400}>
+                        {opt.label}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">{opt.desc}</Typography>
+                    </CardContent>
+                  </Card>
+                </Grid>
+              ))}
+            </Grid>
+          </Paper>
+
+          {/* 科目选择 */}
+          <Paper sx={{ p: 3, mb: 3 }}>
+            <Typography variant="h6" gutterBottom>选择科目（可选）</Typography>
+            {loading ? (
+              <Box sx={{ textAlign: 'center', py: 2 }}><CircularProgress size={24} /></Box>
+            ) : availableSubjects.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                暂无科目数据，请在科目管理页导入题目
+              </Typography>
+            ) : (
+              <FormControl fullWidth size="small">
+                <InputLabel>选择科目</InputLabel>
+                <Select
+                  value={practiceSubject}
+                  label="选择科目"
+                  onChange={e => setPracticeSubject(e.target.value)}
+                >
+                  <MenuItem value="">全部科目</MenuItem>
+                  {availableSubjects.map(s => (
+                    <MenuItem key={s.id} value={s.id}>
+                      {s.name}（{s.code}）
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+          </Paper>
+
+          {/* 题量选择 */}
+          <Paper sx={{ p: 3, mb: 3 }}>
+            <Typography variant="h6" gutterBottom>题目数量</Typography>
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              {COUNT_OPTIONS.map(n => (
+                <Chip
+                  key={n}
+                  label={`${n} 题`}
+                  clickable
+                  color={practiceCount === n ? 'primary' : 'default'}
+                  onClick={() => setPracticeCount(n)}
+                  variant={practiceCount === n ? 'filled' : 'outlined'}
+                />
+              ))}
+            </Box>
+          </Paper>
+
+          {/* 开始按钮 */}
+          <Box sx={{ textAlign: 'center' }}>
+            <Button
+              variant="contained"
+              size="large"
+              onClick={handleStartPractice}
+              disabled={setupLoading}
+              startIcon={setupLoading ? <CircularProgress size={18} color="inherit" /> : null}
+              sx={{ minWidth: 200 }}
+            >
+              {setupLoading ? '加载中...' : '开始练习'}
+            </Button>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+              或{' '}
+              <Button size="small" onClick={() => navigate('/subjects')}>
+                前往科目管理
+              </Button>
+              {' '}导入更多题目
+            </Typography>
+          </Box>
+        </Container>
+      </Box>
+    )
+  }
 
   if (loading) {
     return (
