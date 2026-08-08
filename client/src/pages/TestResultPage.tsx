@@ -28,6 +28,13 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import PsychologyIcon from '@mui/icons-material/Psychology'
 import SchoolIcon from '@mui/icons-material/School'
 import BarChartIcon from '@mui/icons-material/BarChart'
+import {
+  getTestResult,
+  getQuestionTypeLabel,
+  normalizeQuestionType,
+  optionsToArray,
+  TEST_MODE_LABELS,
+} from '../services/testService'
 
 interface TestResult {
   id: string
@@ -45,7 +52,7 @@ interface TestResult {
 interface WeakPoint {
   kp_id: string
   kp_name: string
-  accuracy: number
+  wrong_count: number
   diagnosis: string
   recommendations: string[]
 }
@@ -59,98 +66,99 @@ interface Answer {
   correct_answer: string
   score: number
   max_score: number
+  analysis: string
+  options: { key: string; text: string }[]
 }
 
 export default function TestResultPage() {
   const { sessionId } = useParams<{ sessionId: string }>()
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [result, setResult] = useState<TestResult | null>(null)
+  const [kpNames, setKpNames] = useState<Record<string, string>>({})
 
   useEffect(() => {
-    // 模拟加载结果
     const loadResult = async () => {
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      
-      // 模拟测试结果数据
-      setResult({
-        id: sessionId || 'test-1',
-        total_score: 85,
-        max_score: 100,
-        accuracy: 0.85,
-        duration: 1800,
-        mode: 'practice',
-        weak_points: [
-          {
-            kp_id: 'kp_1',
-            kp_name: '极限',
-            accuracy: 0.5,
-            diagnosis: '极限概念理解不清，需要加强基础训练',
-            recommendations: ['多做基础极限题', '理解夹逼定理', '掌握重要极限公式'],
-          },
-          {
-            kp_id: 'kp_2',
-            kp_name: '微分方程',
-            accuracy: 0.6,
-            diagnosis: '部分掌握，需要针对性强化',
-            recommendations: ['复习一阶微分方程', '练习二阶常系数方程'],
-          },
-          {
-            kp_id: 'kp_3',
-            kp_name: '线性代数',
-            accuracy: 0.75,
-            diagnosis: '基础较好，可适当挑战难题',
-            recommendations: ['巩固特征值计算', '练习矩阵运算'],
-          },
-        ],
-        score_by_type: {
-          'choice': { score: 35, total: 40 },
-          'multi_choice': { score: 15, total: 20 },
-          'fill_blank': { score: 15, total: 20 },
-          'calculation': { score: 20, total: 20 },
-        },
-        score_by_kp: {
-          '极限': { score: 5, total: 10 },
-          '导数': { score: 9, total: 10 },
-          '积分': { score: 8, total: 10 },
-          '线性代数': { score: 15, total: 20 },
-          '概率论': { score: 8, total: 10 },
-        },
-        answers: [
-          {
-            question_id: '1',
-            stem: '设函数 f(x) 在 x=0 处连续，则下列结论正确的是',
-            type: 'choice',
-            is_correct: false,
-            your_answer: 'B',
-            correct_answer: 'C',
-            score: 0,
-            max_score: 5,
-          },
-          {
-            question_id: '2',
-            stem: '下列关于极限的说法正确的是（多选）',
-            type: 'multi_choice',
-            is_correct: true,
-            your_answer: 'A,C,D',
-            correct_answer: 'A,C,D',
-            score: 5,
-            max_score: 5,
-          },
-          {
-            question_id: '3',
-            stem: '极限 lim(x→0) sin(x)/x = ______',
-            type: 'fill_blank',
-            is_correct: true,
-            your_answer: '1',
-            correct_answer: '1',
-            score: 5,
-            max_score: 5,
-          },
-        ],
-      })
-      
-      setLoading(false)
+      setLoading(true)
+      setLoadError(null)
+      try {
+        const res = await getTestResult(sessionId!)
+        
+        // 题目映射（含正确答案与解析）
+        const qmap: Record<string, any> = {}
+        res.questions.forEach((q: any) => {
+          qmap[String(q.id)] = q
+        })
+        
+        const session = res.session
+        const score = session.score ?? 0
+        const totalQuestions = session.total_questions ?? res.answers.length
+        
+        // 逐题解析数据：答案 + 对应题目
+        const answers: Answer[] = res.answers.map((a: any) => {
+          const q = qmap[String(a.question_id)] || {}
+          return {
+            question_id: a.question_id,
+            stem: q.content || '',
+            type: q.type || '',
+            is_correct: a.is_correct,
+            your_answer: a.user_answer || '(未作答)',
+            correct_answer: q.answer || '',
+            score: a.is_correct ? 1 : 0,
+            max_score: 1,
+            analysis: q.analysis || '',
+            options: optionsToArray(q.options),
+          }
+        })
+        
+        // 薄弱点：{knowledge_point_id, kp_name, wrong_count}
+        const weakPoints: WeakPoint[] = (res.weak_points || []).map((wp: any) => ({
+          kp_id: wp.knowledge_point_id,
+          kp_name: wp.kp_name || '未命名知识点',
+          wrong_count: wp.wrong_count || 0,
+          diagnosis: `该知识点累计错题 ${wp.wrong_count || 0} 题，建议针对复习。`,
+          recommendations: [],
+        }))
+        
+        // 题型得分：后端 type_breakdown -> {score, total}（键统一大写）
+        const scoreByType: Record<string, { score: number; total: number }> = {}
+        ;(res.type_breakdown || []).forEach((t: any) => {
+          scoreByType[normalizeQuestionType(t.type)] = {
+            score: t.correct || 0,
+            total: t.total || 0,
+          }
+        })
+        
+        // 知识点掌握：由题目+答案聚合
+        const scoreByKp: Record<string, { score: number; total: number }> = {}
+        res.answers.forEach((a: any) => {
+          const q = qmap[String(a.question_id)]
+          if (!q || !q.knowledge_point_id) return
+          const kp = String(q.knowledge_point_id)
+          if (!scoreByKp[kp]) scoreByKp[kp] = { score: 0, total: 0 }
+          scoreByKp[kp].total += 1
+          if (a.is_correct) scoreByKp[kp].score += 1
+        })
+        
+        setKpNames(res.knowledge_points || {})
+        setResult({
+          id: session.id,
+          total_score: score,
+          max_score: 100,
+          accuracy: totalQuestions > 0 ? score / 100 : 0,
+          duration: session.duration ?? 0,
+          mode: session.mode || 'PRACTICE',
+          weak_points: weakPoints,
+          score_by_type: scoreByType,
+          score_by_kp: scoreByKp,
+          answers,
+        })
+      } catch (e: any) {
+        setLoadError(e?.response?.data?.detail || e?.message || String(e))
+      } finally {
+        setLoading(false)
+      }
     }
     
     loadResult()
@@ -174,6 +182,15 @@ export default function TestResultPage() {
       <Container maxWidth="md" sx={{ py: 4 }}>
         <LinearProgress />
         <Typography align="center" sx={{ mt: 2 }}>加载结果中...</Typography>
+      </Container>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <Container maxWidth="md" sx={{ py: 4 }}>
+        <Alert severity="error" sx={{ mb: 2 }}>加载结果失败：{loadError}</Alert>
+        <Button variant="contained" onClick={() => window.location.reload()}>重试</Button>
       </Container>
     )
   }
@@ -271,7 +288,7 @@ export default function TestResultPage() {
                                 {wp.kp_name}
                               </Typography>
                               <Chip 
-                                label={`正确率 ${(wp.accuracy * 100).toFixed(0)}%`}
+                                label={`错题 ${wp.wrong_count} 题`}
                                 size="small"
                                 color="error"
                               />
@@ -282,16 +299,18 @@ export default function TestResultPage() {
                               <Typography variant="body2" color="text.secondary">
                                 {wp.diagnosis}
                               </Typography>
-                              <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                                {wp.recommendations.map((rec, i) => (
-                                  <Chip 
-                                    key={i}
-                                    label={rec}
-                                    size="small"
-                                    variant="outlined"
-                                  />
-                                ))}
-                              </Box>
+                              {wp.recommendations.length > 0 && (
+                                <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                                  {wp.recommendations.map((rec, i) => (
+                                    <Chip 
+                                      key={i}
+                                      label={rec}
+                                      size="small"
+                                      variant="outlined"
+                                    />
+                                  ))}
+                                </Box>
+                              )}
                             </Box>
                           }
                         />
@@ -317,18 +336,12 @@ export default function TestResultPage() {
               
               <List>
                 {Object.entries(result.score_by_type).map(([type, data]) => {
-                  const typeNames: Record<string, string> = {
-                    'choice': '单选题',
-                    'multi_choice': '多选题',
-                    'fill_blank': '填空题',
-                    'calculation': '计算题',
-                  }
-                  const percentage = (data.score / data.total) * 100
+                  const percentage = data.total > 0 ? (data.score / data.total) * 100 : 0
                   
                   return (
                     <ListItem key={type} sx={{ px: 0 }}>
                       <ListItemText
-                        primary={typeNames[type] || type}
+                        primary={getQuestionTypeLabel(type)}
                         secondary={
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                             <LinearProgress
@@ -363,15 +376,16 @@ export default function TestResultPage() {
               
               <List>
                 {Object.entries(result.score_by_kp).map(([kp, data]) => {
-                  const percentage = (data.score / data.total) * 100
+                  const percentage = data.total > 0 ? (data.score / data.total) * 100 : 0
                   const color = percentage >= 80 ? 'success' : percentage >= 60 ? 'warning' : 'error'
+                  const kpLabel = kpNames[kp] || (kp.length > 10 ? kp.slice(0, 10) + '…' : kp)
                   
                   return (
                     <ListItem key={kp} sx={{ px: 0 }}>
                       <ListItemText
                         primary={
                           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <Typography variant="body1">{kp}</Typography>
+                            <Typography variant="body1">{kpLabel}</Typography>
                             <Chip 
                               label={`${percentage.toFixed(0)}%`}
                               size="small"
@@ -420,13 +434,38 @@ export default function TestResultPage() {
                         {answer.stem}
                       </Typography>
                       <Chip 
-                        label={`${answer.score}/${answer.max_score}`}
+                        label={getQuestionTypeLabel(answer.type)}
+                        size="small"
+                        variant="outlined"
+                      />
+                      <Chip 
+                        label={answer.is_correct ? '正确' : '错误'}
                         size="small"
                         color={answer.is_correct ? 'success' : 'error'}
                       />
                     </Box>
                   </AccordionSummary>
                   <AccordionDetails>
+                    {answer.options.length > 0 && (
+                      <Box sx={{ mb: 2 }}>
+                        {answer.options.map((opt) => (
+                          <Paper
+                            key={opt.key}
+                            variant="outlined"
+                            sx={{
+                              p: 1,
+                              mb: 1,
+                              bgcolor: opt.key === answer.correct_answer ? 'success.light' :
+                                       opt.key === answer.your_answer ? 'error.light' : 'background.paper',
+                            }}
+                          >
+                            <strong>{opt.key}.</strong> {opt.text}
+                            {opt.key === answer.correct_answer && ' ✓ 正确答案'}
+                            {opt.key === answer.your_answer && opt.key !== answer.correct_answer && ' ✗ 你的答案'}
+                          </Paper>
+                        ))}
+                      </Box>
+                    )}
                     <Grid container spacing={2}>
                       <Grid item xs={12} sm={6}>
                         <Typography variant="body2" color="text.secondary">
@@ -438,10 +477,10 @@ export default function TestResultPage() {
                           正确答案：{answer.correct_answer}
                         </Typography>
                       </Grid>
-                      {!answer.is_correct && (
+                      {answer.analysis && (
                         <Grid item xs={12}>
                           <Alert severity="info" sx={{ mt: 1 }}>
-                            解析：本题考察知识点为极限的概念。函数在x=0处连续只能推出极限存在，不能推出导数存在。
+                            解析：{answer.analysis}
                           </Alert>
                         </Grid>
                       )}

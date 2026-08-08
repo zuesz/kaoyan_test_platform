@@ -34,6 +34,20 @@ import CloseIcon from '@mui/icons-material/Close'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward'
 import SendIcon from '@mui/icons-material/Send'
+import {
+  startTest,
+  getCurrentSession,
+  getSessionDetail,
+  submitAnswer,
+  submitTest,
+  getQuestionTypeLabel,
+  getDifficultyLabel,
+  normalizeDifficulty,
+  normalizeQuestionType,
+  optionsToArray,
+  TestSession as ApiTestSession,
+  TEST_MODE_LABELS,
+} from '../services/testService'
 
 interface Question {
   id: string
@@ -41,7 +55,6 @@ interface Question {
   stem: string
   options?: { key: string; text: string }[]
   difficulty: string
-  score: number
 }
 
 interface TestSession {
@@ -51,19 +64,21 @@ interface TestSession {
   mode: string
 }
 
-const QUESTION_TYPES = {
-  'choice': '单选题',
-  'multi_choice': '多选题',
-  'true_false': '判断题',
-  'fill_blank': '填空题',
-  'short_answer': '简答题',
-  'calculation': '计算题',
+const DIFFICULTY_COLORS: Record<string, 'success' | 'warning' | 'error'> = {
+  easy: 'success',
+  medium: 'warning',
+  hard: 'error',
 }
 
-const DIFFICULTY_COLORS = {
-  'easy': 'success',
-  'medium': 'warning',
-  'hard': 'error',
+// 后端题目 dict -> 页面 Question；options 兼容 {A:text} 字典与数组
+export function mapQuestion(q: any): Question {
+  return {
+    id: String(q.id),
+    type: q.type || '',
+    stem: q.content || '',
+    options: optionsToArray(q.options),
+    difficulty: normalizeDifficulty(q.difficulty),
+  }
 }
 
 export default function PracticePage() {
@@ -75,89 +90,102 @@ export default function PracticePage() {
   const [questions, setQuestions] = useState<Question[]>([])
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<string, any>>({})
+  const [savedAnswers, setSavedAnswers] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const [showConfirm, setShowConfirm] = useState(false)
   const [elapsedTime, setElapsedTime] = useState(0)
   
-  // 加载测试
+  // 加载/恢复测试
   useEffect(() => {
     const loadTest = async () => {
       setLoading(true)
-      
-      // 模拟加载测试数据
-      await new Promise(resolve => setTimeout(resolve, 800))
-      
-      // 模拟测试数据
-      const mockQuestions: Question[] = [
-        {
-          id: '1',
-          type: 'choice',
-          stem: '设函数 f(x) 在 x=0 处连续，则下列结论正确的是',
-          options: [
-            { key: 'A', text: 'f\'(0) 必存在' },
-            { key: 'B', text: 'f(x) 必可导' },
-            { key: 'C', text: 'lim f(x) 必存在' },
-            { key: 'D', text: '以上都不对' },
-          ],
-          difficulty: 'medium',
-          score: 5,
-        },
-        {
-          id: '2',
-          type: 'multi_choice',
-          stem: '下列关于极限的说法正确的是（多选）',
-          options: [
-            { key: 'A', text: '极限是微积分的基础' },
-            { key: 'B', text: '极限一定存在' },
-            { key: 'C', text: '极限具有唯一性' },
-            { key: 'D', text: '无穷小量是一种特殊的极限' },
-          ],
-          difficulty: 'medium',
-          score: 5,
-        },
-        {
-          id: '3',
-          type: 'fill_blank',
-          stem: '极限 lim(x→0) sin(x)/x = ______',
-          difficulty: 'easy',
-          score: 5,
-        },
-        {
-          id: '4',
-          type: 'choice',
-          stem: '计算机系统中，下列哪个不属于 CPU 的组成部件？',
-          options: [
-            { key: 'A', text: '运算器' },
-            { key: 'B', text: '控制器' },
-            { key: 'C', text: '存储器' },
-            { key: 'D', text: '寄存器组' },
-          ],
-          difficulty: 'easy',
-          score: 5,
-        },
-        {
-          id: '5',
-          type: 'true_false',
-          stem: '死锁的必要条件包括互斥条件、请求与保持条件、不剥夺条件和循环等待条件。',
-          difficulty: 'medium',
-          score: 5,
-        },
-      ]
-      
-      setQuestions(mockQuestions)
-      setSession({
-        id: 'test-session-1',
-        question_count: mockQuestions.length,
-        started_at: new Date().toISOString(),
-        mode: 'practice',
-      })
-      
-      setLoading(false)
+      setLoadError(null)
+      try {
+        // 1) 优先恢复进行中的会话；2) 否则新开一场练习
+        let apiSession: ApiTestSession | null = await getCurrentSession()
+        if (apiSession) {
+          const detail = await getSessionDetail(apiSession.id)
+          setSession({
+            id: apiSession.id,
+            question_count: apiSession.question_count ?? apiSession.total_questions ?? detail.questions.length,
+            started_at: apiSession.started_at,
+            mode: apiSession.mode,
+          })
+          setQuestions(detail.questions.map(mapQuestion))
+          // 恢复已保存的答案
+          const saved: Record<string, any> = {}
+          const savedSet: Record<string, boolean> = {}
+          detail.answers.forEach((a: any) => {
+            if (a.user_answer !== null && a.user_answer !== undefined && String(a.user_answer).trim() !== '') {
+              const q = detail.questions.find((x: any) => String(x.id) === String(a.question_id))
+              const raw = String(a.user_answer)
+              const isMulti = q && normalizeDifficulty(q.type).includes('multi')
+              saved[a.question_id] = isMulti ? raw.split(',').map((s: string) => s.trim()).filter(Boolean) : raw
+              savedSet[a.question_id] = true
+            }
+          })
+          setAnswers(saved)
+          setSavedAnswers(savedSet)
+          if (apiSession.started_at) {
+            setElapsedTime(Math.max(0, Math.floor((Date.now() - new Date(apiSession.started_at).getTime()) / 1000)))
+          }
+        } else {
+          const started = await startTest({
+            mode: 'PRACTICE',
+            subject_id: subjectId || undefined,
+            question_count: 10,
+            shuffle: true,
+          })
+          const detail = await getSessionDetail(started.id)
+          setSession({
+            id: started.id,
+            question_count: started.question_count ?? started.total_questions ?? detail.questions.length,
+            started_at: started.started_at,
+            mode: started.mode,
+          })
+          setQuestions(detail.questions.map(mapQuestion))
+        }
+      } catch (e: any) {
+        setLoadError(e?.response?.data?.detail || e?.message || String(e))
+      } finally {
+        setLoading(false)
+      }
     }
     
     loadTest()
   }, [subjectId])
+
+  // 保存单题答案到后端（多选传逗号拼接串）
+  const saveAnswer = async (questionId: string, value: string) => {
+    if (!session) return
+    setSavedAnswers(prev => ({ ...prev, [questionId]: false }))
+    try {
+      await submitAnswer(session.id, questionId, value)
+      setSavedAnswers(prev => ({ ...prev, [questionId]: true }))
+    } catch (e) {
+      console.error('保存答案失败:', e)
+      setSavedAnswers(prev => ({ ...prev, [questionId]: false }))
+    }
+  }
+
+  // 单选/判断/填空答案
+  const handleSelectAnswer = (questionId: string, value: string) => {
+    setAnswers(prev => ({ ...prev, [questionId]: value }))
+    saveAnswer(questionId, value)
+  }
+  
+  // 多选答案
+  const handleMultiSelect = (questionId: string, optionKey: string) => {
+    const current: string[] = answers[questionId] as string[] || []
+    const newValue = current.includes(optionKey)
+      ? current.filter(k => k !== optionKey)
+      : [...current, optionKey]
+    setAnswers(prev => ({ ...prev, [questionId]: newValue }))
+    saveAnswer(questionId, newValue.join(','))
+  }
   
   // 计时器
   useEffect(() => {
@@ -177,20 +205,6 @@ export default function PracticePage() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
   }
   
-  // 选择答案
-  const handleSelectAnswer = (questionId: string, value: string) => {
-    setAnswers(prev => ({ ...prev, [questionId]: value }))
-  }
-  
-  // 多选答案
-  const handleMultiSelect = (questionId: string, optionKey: string) => {
-    const current: string[] = answers[questionId] as string[] || []
-    const newValue = current.includes(optionKey)
-      ? current.filter(k => k !== optionKey)
-      : [...current, optionKey]
-    setAnswers(prev => ({ ...prev, [questionId]: newValue }))
-  }
-  
   // 切换题目
   const goToQuestion = (index: number) => {
     if (index >= 0 && index < questions.length) {
@@ -200,17 +214,30 @@ export default function PracticePage() {
   
   // 提交测试
   const handleSubmit = async () => {
+    if (!session) return
     setSubmitting(true)
     setShowConfirm(false)
-    
-    // 模拟提交
-    await new Promise(resolve => setTimeout(resolve, 1500))
-    
-    // 跳转到结果页面
-    navigate(`/test-result/${session?.id}`)
+    setSubmitError(null)
+    try {
+      // 先把所有已作答但尚未保存成功的答案补齐，再提交
+      const pending: Promise<void>[] = []
+      Object.entries(answers).forEach(([qid, val]) => {
+        if (!savedAnswers[qid]) {
+          const strVal = Array.isArray(val) ? val.join(',') : String(val ?? '')
+          pending.push(saveAnswer(qid, strVal))
+        }
+      })
+      await Promise.all(pending)
+      await submitTest(session.id)
+      navigate(`/test-result/${session.id}`)
+    } catch (e: any) {
+      setSubmitError(e?.response?.data?.detail || e?.message || String(e))
+      setSubmitting(false)
+    }
   }
   
   const currentQuestion = questions[currentIndex]
+  const qType = currentQuestion ? normalizeQuestionType(currentQuestion.type) : ''
   const answeredCount = Object.keys(answers).length
   const progress = questions.length > 0 ? (answeredCount / questions.length) * 100 : 0
 
@@ -223,13 +250,33 @@ export default function PracticePage() {
     )
   }
 
+  if (loadError) {
+    return (
+      <Container maxWidth="md" sx={{ py: 4 }}>
+        <Alert severity="error" sx={{ mb: 2 }}>加载测试失败：{loadError}</Alert>
+        <Button variant="contained" onClick={() => window.location.reload()}>重试</Button>
+      </Container>
+    )
+  }
+
+  if (!currentQuestion) {
+    return (
+      <Container maxWidth="md" sx={{ py: 4 }}>
+        <Alert severity="warning">没有可用的题目，请先在科目页导入题目。</Alert>
+        <Button variant="contained" sx={{ mt: 2 }} onClick={() => navigate('/subjects')}>
+          前往科目管理
+        </Button>
+      </Container>
+    )
+  }
+
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: '#f5f5f5' }}>
       {/* 顶部导航 */}
       <AppBar position="static" color="primary">
         <Toolbar>
           <Typography variant="h6" sx={{ flexGrow: 1 }}>
-            练习模式
+            {session ? (TEST_MODE_LABELS[session.mode as keyof typeof TEST_MODE_LABELS] || '练习模式') : '练习模式'}
           </Typography>
           <Chip 
             label={formatTime(elapsedTime)} 
@@ -250,18 +297,17 @@ export default function PracticePage() {
                     第 {currentIndex + 1} 题 / 共 {questions.length} 题
                   </Typography>
                   <Chip 
-                    label={QUESTION_TYPES[currentQuestion.type as keyof typeof QUESTION_TYPES] || currentQuestion.type}
+                    label={getQuestionTypeLabel(currentQuestion.type)}
                     size="small"
                     variant="outlined"
                   />
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Chip 
-                    label={currentQuestion.difficulty === 'easy' ? '简单' : currentQuestion.difficulty === 'medium' ? '中等' : '困难'}
+                    label={getDifficultyLabel(currentQuestion.difficulty)}
                     size="small"
                     color={DIFFICULTY_COLORS[currentQuestion.difficulty as keyof typeof DIFFICULTY_COLORS] as any}
                   />
-                  <Chip label={`${currentQuestion.score} 分`} size="small" variant="outlined" />
                 </Box>
               </Box>
 
@@ -274,7 +320,7 @@ export default function PracticePage() {
 
               {/* 选项区 */}
               <FormControl component="fieldset" fullWidth>
-                {currentQuestion.type === 'choice' && (
+                {qType === 'SINGLE_CHOICE' && (
                   <RadioGroup
                     value={answers[currentQuestion.id] || ''}
                     onChange={(e) => handleSelectAnswer(currentQuestion.id, e.target.value)}
@@ -304,7 +350,7 @@ export default function PracticePage() {
                   </RadioGroup>
                 )}
 
-                {currentQuestion.type === 'multi_choice' && (
+                {qType === 'MULTI_CHOICE' && (
                   <FormGroup>
                     <FormLabel sx={{ mb: 1 }}>（多选）</FormLabel>
                     {currentQuestion.options?.map(opt => (
@@ -329,7 +375,7 @@ export default function PracticePage() {
                   </FormGroup>
                 )}
 
-                {currentQuestion.type === 'true_false' && (
+                {qType === 'TRUE_FALSE' && (
                   <RadioGroup
                     value={answers[currentQuestion.id] || ''}
                     onChange={(e) => handleSelectAnswer(currentQuestion.id, e.target.value)}
@@ -343,12 +389,16 @@ export default function PracticePage() {
                   </RadioGroup>
                 )}
 
-                {currentQuestion.type === 'fill_blank' && (
+                {qType === 'FILL_BLANK' && (
                   <TextField
                     fullWidth
                     placeholder="请输入答案"
                     value={answers[currentQuestion.id] || ''}
-                    onChange={(e) => handleSelectAnswer(currentQuestion.id, e.target.value)}
+                    onChange={(e) => setAnswers(prev => ({ ...prev, [currentQuestion.id]: e.target.value }))}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim()
+                      if (v) handleSelectAnswer(currentQuestion.id, v)
+                    }}
                     sx={{ mt: 2 }}
                   />
                 )}
@@ -427,6 +477,9 @@ export default function PracticePage() {
               >
                 {submitting ? '提交中...' : '提交测试'}
               </Button>
+              {submitError && (
+                <Alert severity="error" sx={{ mt: 2 }}>提交失败：{submitError}</Alert>
+              )}
             </Paper>
           </Grid>
         </Grid>

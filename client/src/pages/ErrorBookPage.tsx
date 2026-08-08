@@ -55,6 +55,12 @@ import {
 } from '@mui/icons-material'
 import { useNavigate } from 'react-router-dom'
 import api from '../services/api'
+import {
+  getQuestionTypeLabel,
+  getDifficultyLabel,
+  normalizeDifficulty,
+  optionsToArray,
+} from '../services/testService'
 
 interface ErrorQuestion {
   id: string
@@ -72,6 +78,26 @@ interface ErrorQuestion {
   mastered: boolean
 }
 
+// 后端 error-question item -> 页面模型
+function mapErrorItem(it: any): ErrorQuestion {
+  const q = it.question || {}
+  return {
+    id: it.id,
+    question_id: it.question_id,
+    question_type: q.type || '',
+    stem: q.content || '',
+    options: optionsToArray(q.options),
+    correct_answer: q.answer || '',
+    user_answer: it.user_answer || '',
+    analysis: q.analysis || null,
+    difficulty: normalizeDifficulty(q.difficulty),
+    knowledge_points: (q.knowledge_point_name ? [q.knowledge_point_name] : []).filter(Boolean),
+    wrong_count: it.review_count || 0,
+    last_wrong_at: it.last_reviewed_at || it.created_at || '',
+    mastered: it.is_mastered === 2,
+  }
+}
+
 export default function ErrorBookPage() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
@@ -83,6 +109,7 @@ export default function ErrorBookPage() {
   const [filterType, setFilterType] = useState<string>('all')
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
+  const PAGE_SIZE = 10
   const [stats, setStats] = useState({
     total: 0,
     mastered: 0,
@@ -92,26 +119,26 @@ export default function ErrorBookPage() {
 
   useEffect(() => {
     loadErrorQuestions()
-  }, [tab, filterDifficulty, filterType, page])
+    // 只挂载时拉取一次，筛选/分页均在客户端完成
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const loadErrorQuestions = async () => {
     setLoading(true)
     try {
-      // TODO: 调用真实 API
-      // const response = await api.get('/error-questions', {
-      //   params: { page, difficulty: filterDifficulty, type: filterType, mastered: tab === 1 ? false : tab === 2 ? true : undefined }
-      // })
-      
-      // 模拟数据
-      await new Promise(resolve => setTimeout(resolve, 500))
-      setErrorQuestions(mockErrorQuestions)
-      setStats({
-        total: 25,
-        mastered: 8,
-        not_mastered: 17,
-        review_count: 3,
+      // 一次拉取全部错题（上限 1000），分页/筛选在客户端完成
+      const response = await api.get('/error-questions', {
+        params: { limit: 1000 },
       })
-      setTotalPages(3)
+      const items: ErrorQuestion[] = (response.data?.items || []).map(mapErrorItem)
+      setErrorQuestions(items)
+      setStats({
+        total: items.length,
+        mastered: items.filter(q => q.mastered).length,
+        not_mastered: items.filter(q => !q.mastered).length,
+        review_count: items.reduce((sum, q) => sum + q.wrong_count, 0),
+      })
+      setTotalPages(Math.max(1, Math.ceil(items.length / PAGE_SIZE)))
     } catch (error) {
       console.error('加载错题失败:', error)
     } finally {
@@ -125,7 +152,16 @@ export default function ErrorBookPage() {
   }
 
   const handleMarkMastered = async (questionId: string, mastered: boolean) => {
-    // TODO: 调用 API 更新状态
+    try {
+      // 更新后端掌握状态（2=已掌握, 0=未掌握）
+      await api.patch(`/error-questions/${questionId}`, {
+        is_mastered: mastered ? 2 : 0,
+        mastery_level: mastered ? 2 : 0,
+      })
+    } catch (error) {
+      console.error('更新掌握状态失败:', error)
+      return
+    }
     setErrorQuestions(prev =>
       prev.map(q => q.id === questionId ? { ...q, mastered } : q)
     )
@@ -138,7 +174,12 @@ export default function ErrorBookPage() {
   }
 
   const handleDeleteQuestion = async (questionId: string) => {
-    // TODO: 调用 API 删除
+    try {
+      await api.delete(`/error-questions/${questionId}`)
+    } catch (error) {
+      console.error('删除错题失败:', error)
+      return
+    }
     setErrorQuestions(prev => prev.filter(q => q.id !== questionId))
     setStats(prev => ({ ...prev, total: prev.total - 1 }))
     if (detailDialog) {
@@ -152,14 +193,15 @@ export default function ErrorBookPage() {
     setDetailDialog(false)
   }
 
-  // 过滤题目
+  // 过滤题目（客户端筛选 + 分页）
   const filteredQuestions = errorQuestions.filter(q => {
     if (tab === 1 && q.mastered) return false
     if (tab === 2 && !q.mastered) return false
-    if (filterDifficulty !== 'all' && q.difficulty !== filterDifficulty) return false
-    if (filterType !== 'all' && q.question_type !== filterType) return false
+    if (filterDifficulty !== 'all' && q.difficulty !== normalizeDifficulty(filterDifficulty)) return false
+    if (filterType !== 'all' && normalizeQuestionTypeForFilter(q.question_type) !== filterType) return false
     return true
   })
+  const pagedQuestions = filteredQuestions.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   return (
     <Container maxWidth="lg" sx={{ py: 4 }}>
@@ -261,7 +303,7 @@ export default function ErrorBookPage() {
       ) : (
         <>
           <List>
-            {filteredQuestions.map((question) => (
+            {pagedQuestions.map((question) => (
               <Paper key={question.id} sx={{ mb: 2 }}>
                 <ListItem
                   secondaryAction={
@@ -300,14 +342,14 @@ export default function ErrorBookPage() {
                     }
                     secondary={
                       <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
-                        <Chip label={getTypeLabel(question.question_type)} size="small" />
+                        <Chip label={getQuestionTypeLabel(question.question_type)} size="small" />
                         <Chip
                           label={getDifficultyLabel(question.difficulty)}
                           size="small"
                           color={getDifficultyColor(question.difficulty)}
                         />
                         <Typography variant="caption" color="text.secondary">
-                          错误 {question.wrong_count} 次
+                          复习 {question.wrong_count} 次
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
                           最近 {formatTime(question.last_wrong_at)}
@@ -436,23 +478,14 @@ export default function ErrorBookPage() {
 }
 
 // 辅助函数
-function getTypeLabel(type: string): string {
-  const labels: Record<string, string> = {
-    choice: '单选',
-    multi_choice: '多选',
-    true_false: '判断',
-    fill_blank: '填空',
-  }
-  return labels[type] || type
-}
-
-function getDifficultyLabel(difficulty: string): string {
-  const labels: Record<string, string> = {
-    easy: '简单',
-    medium: '中等',
-    hard: '困难',
-  }
-  return labels[difficulty] || difficulty
+// 题型过滤值归一化（后端大小写混用）
+function normalizeQuestionTypeForFilter(type: string): string {
+  const t = (type || '').toUpperCase()
+  if (t === 'SINGLE_CHOICE' || t === 'CHOICE') return 'choice'
+  if (t === 'MULTI_CHOICE') return 'multi_choice'
+  if (t === 'TRUE_FALSE' || t === 'JUDGE') return 'true_false'
+  if (t === 'FILL_BLANK' || t === 'BLANK') return 'fill_blank'
+  return t.toLowerCase()
 }
 
 function getDifficultyColor(difficulty: string): "success" | "warning" | "error" {
@@ -469,52 +502,11 @@ function formatTime(dateStr: string): string {
   const now = new Date()
   const diff = now.getTime() - date.getTime()
   const days = Math.floor(diff / (1000 * 60 * 60 * 24))
+  if (isNaN(diff)) return ''
   if (days === 0) return '今天'
   if (days === 1) return '昨天'
   if (days < 7) return `${days}天前`
   return date.toLocaleDateString()
 }
 
-// 模拟数据
-const mockErrorQuestions: ErrorQuestion[] = [
-  {
-    id: '1',
-    question_id: 'q1',
-    question_type: 'choice',
-    stem: '设函数 f(x) 在 x=0 处连续，且 lim(x→0) f(x)/x 存在，则 f(0) = ?',
-    options: [
-      { key: 'A', text: '0' },
-      { key: 'B', text: '1' },
-      { key: 'C', text: 'f(0)' },
-      { key: 'D', text: '不存在' },
-    ],
-    correct_answer: 'A',
-    user_answer: 'B',
-    analysis: '由于 lim(x→0) f(x)/x 存在，设该极限为 L，则 f(x) ~ Lx (x→0)，因此 f(0) = lim(x→0) f(x) = lim(x→0) Lx = 0',
-    difficulty: 'medium',
-    knowledge_points: ['极限', '连续'],
-    wrong_count: 3,
-    last_wrong_at: '2026-08-02',
-    mastered: false,
-  },
-  {
-    id: '2',
-    question_id: 'q2',
-    question_type: 'choice',
-    stem: 'CPU 中程序计数器 PC 的作用是？',
-    options: [
-      { key: 'A', text: '存储指令' },
-      { key: 'B', text: '存储数据' },
-      { key: 'C', text: '存储下一条指令地址' },
-      { key: 'D', text: '存储指令地址' },
-    ],
-    correct_answer: 'C',
-    user_answer: 'D',
-    analysis: '程序计数器 PC 用于存储下一条要执行的指令的地址，而不是当前指令的地址',
-    difficulty: 'easy',
-    knowledge_points: ['计算机组成原理', 'CPU'],
-    wrong_count: 1,
-    last_wrong_at: '2026-08-01',
-    mastered: true,
-  },
-]
+// 模拟数据已移除：页面现从 /error-questions 拉取真实数据

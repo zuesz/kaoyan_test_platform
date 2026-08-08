@@ -463,11 +463,32 @@ async def get_test_result(
         for qt, v in type_map.items()
     ]
 
+    # Load questions + knowledge-point names for review rendering
+    question_ids = list({a.question_id for a in answers if a.question_id})
+    questions: list[Question] = []
+    kp_names: dict[str, str] = {}
+    if question_ids:
+        q_result = await db.execute(
+            select(Question).where(Question.id.in_(question_ids))
+        )
+        questions = list(q_result.scalars().all())
+        kp_ids = list({str(q.knowledge_point_id) for q in questions if q.knowledge_point_id})
+        if kp_ids:
+            kp_result = await db.execute(
+                select(KnowledgePoint).where(KnowledgePoint.id.in_(kp_ids))
+            )
+            kp_names = {str(kp.id): kp.name for kp in kp_result.scalars().all()}
+
+    for wp in weak_points:
+        wp["kp_name"] = kp_names.get(wp["knowledge_point_id"], "未命名知识点")
+
     return {
         "session": _session_to_dict(session),
         "answers": [_answer_to_dict(a) for a in answers],
+        "questions": [_question_to_dict(q) for q in questions],
         "weak_points": weak_points,
         "type_breakdown": type_breakdown,
+        "knowledge_points": kp_names,
     }
 
 
