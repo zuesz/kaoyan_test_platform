@@ -101,7 +101,7 @@ export async function createSubject(data: {
 /** 种子题目 */
 export async function seedQuestions(): Promise<{ created: number; message?: string }> {
   const res = await api.post('/admin/seed-questions')
-  return res.data.data || res.data
+  return res.data
 }
 
 /** 导入题目 */
