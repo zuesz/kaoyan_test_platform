@@ -21,6 +21,7 @@ import {
   SettingsPage,
   HistoryPage,
 } from './pages'
+import AdminPage from './pages/AdminPage'
 
 // 创建主题
 const theme = createTheme({
@@ -99,6 +100,7 @@ function App() {
               <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
               <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
+              <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />
               
               {/* 默认重定向 */}
               <Route path="*" element={<Navigate to="/" replace />} />

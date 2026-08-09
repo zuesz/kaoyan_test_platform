@@ -37,6 +37,7 @@ import {
   Logout as LogoutIcon,
   ChevronLeft as ChevronLeftIcon,
   ExpandMore as ExpandMoreIcon,
+  AdminPanelSettings as AdminIcon,
 } from '@mui/icons-material'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../stores/authStore'
@@ -232,6 +233,11 @@ export default function Layout({ children }: LayoutProps) {
         <MenuItem onClick={() => { handleMenuClose(); navigate('/settings') }}>
           <SettingsIcon sx={{ mr: 1 }} /> 设置
         </MenuItem>
+        {user?.role === 'ADMIN' && (
+          <MenuItem onClick={() => { handleMenuClose(); navigate('/admin') }}>
+            <AdminIcon sx={{ mr: 1 }} /> 后台管理
+          </MenuItem>
+        )}
         <Divider />
         <MenuItem onClick={handleLogout} sx={{ color: 'error.main' }}>
           <LogoutIcon sx={{ mr: 1 }} /> 退出登录
