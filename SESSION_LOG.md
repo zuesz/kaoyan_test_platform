@@ -2,7 +2,7 @@
 
 > 记录人：Claude Code | Agent: tfxjjhfnjialcuju  
 > 项目根目录：`D:\rep\kaoyan_test_platform`  
-> 最后更新：2026-08-09 13:30 GMT+8
+> 最后更新：2026-08-09 14:45 GMT+8
 
 ---
 
@@ -303,7 +303,7 @@ PracticePage useEffect 先查 `getSessionDetail('current')`，若有进行中会
 ### 低优先级
 7. ~~**AdminPage → seed-questions**~~ ✅ 已完成（提交 `44d8d32`）— 修复 seed options 格式（`[{"key","text"}]`→`{"A":"..."}`）并验证可添加 5 道题。
 8. **清理进程锁定的日志文件** — uvicorn PID 26244 / vite PID 31680，重启后可 `git clean -fd`。
-9. **测试数据扩充** — 现有 28 题（23 原+5 新 seed），可继续 seed 或写题库导入。
+9. ~~**测试数据扩充**~~ ✅ 已完成（2026-08-09 14:45）— 现有 85 题；直接写 SQLite 一次性插 20 道高质量题（考研计算机/数据库/网络/算法）；POST /admin/questions 重构为 Pydantic body model（提交 `d0d8b09`），同时支持 dict `{"A":"..."}` 和 list `[{"key":"A","text":"..."}]` 两种 options 格式。
 
 ---
 
@@ -331,6 +331,7 @@ server/_probe_history.py  # Session history 分页验证
 | 文件 | 关键变更 |
 |------|----------|
 | `tests.py` | result 端点补 questions + weak_points 加 kp_name；修复 ErrorQuestion auto-save（补 import uuid） |
+| `admin.py` | POST /admin/questions 重构为 body-based Pydantic（QuestionAdminCreate）；options 同时支持 dict/list 格式 |
 | `error_questions.py` | 列表嵌 question 子对象 + knowledge_point_name；修 total 用 func.count()；新增 PATCH/DELETE |
 
 ### 前端
