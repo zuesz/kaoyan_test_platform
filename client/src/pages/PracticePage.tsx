@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import {
   Container,
   Box,
@@ -89,6 +89,8 @@ export function mapQuestion(q: any): Question {
 export default function PracticePage() {
   const navigate = useNavigate()
   const { subjectId } = useParams<{ subjectId?: string }>()
+  const location = useLocation()
+  const stateMode = (location.state as any)?.mode as 'PRACTICE' | 'MOCK_EXAM' | 'CHAPTER_TEST' | undefined
   
   // 测试状态
   const [session, setSession] = useState<TestSession | null>(null)
@@ -153,6 +155,31 @@ export default function PracticePage() {
           setAvailableSubjects(subs || [])
           // URL 有 subjectId 时预选科目
           if (subjectId) setPracticeSubject(subjectId)
+          // navigate state 有 mode 时自动开始练习
+          if (stateMode) {
+            setPracticeMode(stateMode)
+            // 自动开始练习
+            const newSession = await startTest({
+              mode: stateMode,
+              subject_id: subjectId || undefined,
+              question_count: 10,
+              shuffle: true,
+            })
+            // startTest 返回的 session 不含 questions，需要重新拉取 detail
+            const detail = await getSessionDetail(newSession.id)
+            setSetupPhase(false)
+            setSession({
+              id: newSession.id,
+              question_count: newSession.question_count ?? newSession.total_questions ?? detail.questions.length,
+              started_at: newSession.started_at,
+              mode: newSession.mode,
+            })
+            setQuestions(detail.questions.map(mapQuestion))
+            setAnswers({})
+            setSavedAnswers({})
+            setElapsedTime(0)
+            return
+          }
         }
       } catch (e: any) {
         setLoadError(e?.response?.data?.detail || e?.message || String(e))
