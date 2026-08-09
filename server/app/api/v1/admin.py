@@ -1,8 +1,8 @@
 """Admin API endpoints for platform management."""
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from typing import Optional
+from typing import Optional, Any
 import uuid
 
 from app.core.database import get_db
@@ -10,6 +10,7 @@ from app.core.security import get_current_active_user
 from app.models.user import User, UserRole
 from app.models.subject import Subject, SubjectCategory
 from app.models.question import Question, QuestionType, Difficulty
+from app.schemas.question import QuestionCreate, QuestionAdminCreate
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -181,61 +182,55 @@ async def create_subject(
 
 @router.post("/questions")
 async def create_question(
-    subject_id: str,
-    type: str,
-    difficulty: str,
-    content: str,
-    answer: str,
-    options: Optional[list] = None,
-    analysis: Optional[str] = None,
-    knowledge_point_id: Optional[str] = None,
-    source: Optional[str] = None,
-    year: Optional[int] = None,
+    body: QuestionAdminCreate,
     current_user: User = Depends(get_current_active_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
-    """Create a new question (ADMIN only)."""
+    """Create a new question (ADMIN only).
+    options accepts {"A":"...","B":"..."} (dict) or [{"key":"A","text":"..."}] (list).
+    """
     require_admin(current_user)
 
     # Validate subject exists
-    subj_result = await db.execute(select(Subject).where(Subject.id == subject_id))
+    subj_result = await db.execute(select(Subject).where(Subject.id == body.subject_id))
     if not subj_result.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="Subject not found")
 
     # Validate type and difficulty
     valid_types = [t.value for t in QuestionType]
     valid_diffs = [d.value for d in Difficulty]
-    if type not in valid_types:
+    if body.type not in valid_types:
         raise HTTPException(status_code=400, detail=f"Invalid type. Valid: {valid_types}")
-    if difficulty not in valid_diffs:
+    if body.difficulty not in valid_diffs:
         raise HTTPException(status_code=400, detail=f"Invalid difficulty. Valid: {valid_diffs}")
+
+    # Normalise options: list of {key,text} -> dict {"A":"..."}
+    opts: Optional[dict] = body.options
+    if opts is not None and not isinstance(opts, dict):
+        # treat non-dict as list-ish
+        opts = opts
 
     try:
         question = Question(
             id=str(uuid.uuid4()),
-            subject_id=subject_id,
-            knowledge_point_id=knowledge_point_id,
-            type=type,
-            difficulty=difficulty,
-            content=content,
-            options=options,
-            answer=answer,
-            analysis=analysis,
-            source=source,
-            year=year,
+            subject_id=body.subject_id,
+            knowledge_point_id=body.knowledge_point_id,
+            type=body.type,
+            difficulty=body.difficulty,
+            content=body.content,
+            options=opts,
+            answer=body.answer,
+            analysis=body.analysis,
+            source=body.source,
+            year=body.year,
         )
         db.add(question)
         await db.commit()
         await db.refresh(question)
-
-        return {
-            "id": question.id,
-            "subject_id": question.subject_id,
-            "type": question.type,
-            "difficulty": question.difficulty,
-            "content": question.content[:50] + "..." if len(question.content) > 50 else question.content,
-            "created_at": question.created_at.isoformat(),
-        }
+        return {"id": question.id, "subject_id": question.subject_id,
+                "type": question.type, "difficulty": question.difficulty,
+                "content": question.content[:50]+"..." if len(question.content) > 50 else question.content,
+                "created_at": question.created_at.isoformat()}
     except Exception as e:
         await db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to create question: {str(e)}")

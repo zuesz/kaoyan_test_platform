@@ -50,6 +50,20 @@ class QuestionCreate(BaseModel):
         populate_by_name = True
 
 
+class QuestionAdminCreate(BaseModel):
+    """Admin question creation — matches frontend field names (no aliases)."""
+    subject_id: str
+    type: str
+    difficulty: str = "medium"
+    content: str
+    options: Optional[Any] = None  # {"A":"...","B":"..."} or [{"key":"A","text":"..."}]
+    answer: str
+    analysis: Optional[str] = None
+    knowledge_point_id: Optional[str] = None
+    source: Optional[str] = None
+    year: Optional[int] = None
+
+
 class QuestionResponse(BaseModel):
     """Schema for question response (matches Question model)."""
     id: str
