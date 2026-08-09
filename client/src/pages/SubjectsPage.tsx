@@ -27,6 +27,7 @@ import SchoolIcon from '@mui/icons-material/School'
 import MenuBookIcon from '@mui/icons-material/MenuBook'
 import CodeIcon from '@mui/icons-material/Code'
 import api from '../services/api'
+import { saveSubjectSelection } from '../services/subjectService'
 
 interface Subject {
   id: string
@@ -44,6 +45,8 @@ interface SubjectSelection {
   math_type: string
   major_category?: string
   unified_exam_code?: string
+  subjects?: Subject[]
+  total_score?: number
 }
 
 const MAJOR_CATEGORIES = [
@@ -130,11 +133,13 @@ export default function SubjectsPage() {
     setError('')
     setSuccess(false)
     try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await saveSubjectSelection(selection as any)
       localStorage.setItem('kaoyan_subject_selection', JSON.stringify(selection))
       setSuccess(true)
       setTimeout(() => navigate('/'), 1500)
     } catch (err: any) {
-      setError(err?.message || '保存失败')
+      setError(err?.response?.data?.detail || err?.message || '保存失败')
     } finally {
       setSaving(false)
     }

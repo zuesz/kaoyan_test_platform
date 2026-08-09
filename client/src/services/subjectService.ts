@@ -37,8 +37,8 @@ export async function getSubject(id: string): Promise<Subject> {
 // 获取用户科目选择
 export async function getSubjectSelection(): Promise<SubjectSelection | null> {
   try {
-    const response = await api.get('/subjects/selection')
-    return response.data.data
+    const response = await api.get('/subjects/selection/me')
+    return response.data
   } catch (error: any) {
     if (error.response?.status === 404) {
       return null
@@ -47,10 +47,21 @@ export async function getSubjectSelection(): Promise<SubjectSelection | null> {
   }
 }
 
-// 保存科目选择
-export async function saveSubjectSelection(selection: Partial<SubjectSelection>): Promise<SubjectSelection> {
-  const response = await api.post('/subjects/selection', selection)
-  return response.data.data
+// 保存科目选择（POST 创建，PUT 更新）
+export async function saveSubjectSelection(selection: SubjectSelection): Promise<SubjectSelection> {
+  // 先尝试 PUT 更新，不存在则 POST 创建
+  const { subjects: _sub, total_score: _score, ...backendPayload } = selection
+  try {
+    const response = await api.put('/subjects/selection', backendPayload)
+    return response.data
+  } catch (error: any) {
+    if (error.response?.status === 400) {
+      // 已存在但不存在，POST 创建
+      const response = await api.post('/subjects/selection', backendPayload)
+      return response.data
+    }
+    throw error
+  }
 }
 
 // 获取公共课
