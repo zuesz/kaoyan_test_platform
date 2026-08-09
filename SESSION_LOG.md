@@ -2,7 +2,7 @@
 
 > 记录人：Claude Code | Agent: tfxjjhfnjialcuju  
 > 项目根目录：`D:\rep\kaoyan_test_platform`  
-> 最后更新：2026-08-09 13:00 GMT+8
+> 最后更新：2026-08-09 13:30 GMT+8
 
 ---
 
@@ -295,15 +295,15 @@ PracticePage useEffect 先查 `getSessionDetail('current')`，若有进行中会
 2. ~~**PracticePage 支持 navigate state**~~ ✅ 已完成（提交 `74fd55a`）
 
 ### 中优先级
-3. **SubjectsPage 后端持久化** — 当前 `/subjects/selection` 404 保存走 localStorage，可考虑改用 `POST /users/me` 或新增后端端点。
-4. **PUT /study-plans/{id} 422 问题** — 请求体 schema 不对齐，Pydantic model 需修正。
+3. ~~**SubjectsPage 后端持久化**~~ ✅ 已完成（提交 `1d3d3f3`）— 路径 `/subjects/selection/me`，PUT+POST fallback。
+4. ~~**PUT /study-plans/{id} 422**~~ ✅ 已探明（2026-08-09）— 端点本身正常，需 StudyPlanCreate schema；前端无需 updatePlan。
 5. ~~**knowledge_points 数据为空**~~ ✅ 已完成（2026-08-09）— 初始化 35 个知识点并为 23 题分配，weak_points 端点返回真实数据。
 6. ~~**Session history 分页**~~ ✅ 已确认正常（2026-08-09）— total=8，page1=5，page2=3，API 正常。
 
 ### 低优先级
-7. **AdminPage → seed-questions** — 批量导入题目（admin.py 已有 `POST /admin/seed-questions`）。
-8. **清理进程锁定的日志文件** — 重启 uvicorn/vite 后执行 `git clean -fd`。
-9. **测试数据扩充** — 当前仅 23 题，可 seed 更多题目。
+7. ~~**AdminPage → seed-questions**~~ ✅ 已完成（提交 `44d8d32`）— 修复 seed options 格式（`[{"key","text"}]`→`{"A":"..."}`）并验证可添加 5 道题。
+8. **清理进程锁定的日志文件** — uvicorn PID 26244 / vite PID 31680，重启后可 `git clean -fd`。
+9. **测试数据扩充** — 现有 28 题（23 原+5 新 seed），可继续 seed 或写题库导入。
 
 ---
 

@@ -1,0 +1,271 @@
+2026-08-09 12:14:22,837 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:14:22,838 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("users")
+2026-08-09 12:14:22,840 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,847 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("subjects")
+2026-08-09 12:14:22,849 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,851 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("knowledge_points")
+2026-08-09 12:14:22,853 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,861 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("subject_selections")
+2026-08-09 12:14:22,862 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,869 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("questions")
+2026-08-09 12:14:22,870 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,873 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("test_sessions")
+2026-08-09 12:14:22,873 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,880 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("test_answers")
+2026-08-09 12:14:22,881 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,887 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("study_plans")
+2026-08-09 12:14:22,888 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,891 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("plan_tasks")
+2026-08-09 12:14:22,892 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,901 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("error_questions")
+2026-08-09 12:14:22,901 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,903 INFO sqlalchemy.engine.Engine PRAGMA main.table_info("review_records")
+2026-08-09 12:14:22,905 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-09 12:14:22,920 INFO sqlalchemy.engine.Engine COMMIT
+ Kaoyan Test Platform v1.0.0 started successfully
+2026-08-09 12:20:26,013 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:20:26,050 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.email = ?
+2026-08-09 12:20:26,051 INFO sqlalchemy.engine.Engine [generated in 0.00068s] ('admin@test.com',)
+2026-08-09 12:20:26,091 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:21949 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+2026-08-09 12:21:12,646 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:21:12,649 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.email = ?
+2026-08-09 12:21:12,649 INFO sqlalchemy.engine.Engine [cached since 46.6s ago] ('admin@test.com',)
+2026-08-09 12:21:12,682 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:19181 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+2026-08-09 12:21:53,304 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:21:53,305 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.email = ?
+2026-08-09 12:21:53,305 INFO sqlalchemy.engine.Engine [cached since 87.26s ago] ('admin@test.com',)
+2026-08-09 12:21:53,334 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:55310 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+2026-08-09 12:22:29,009 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:22:29,010 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.email = ?
+2026-08-09 12:22:29,010 INFO sqlalchemy.engine.Engine [cached since 123s ago] ('admin@test.com',)
+2026-08-09 12:22:29,033 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:3681 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+2026-08-09 12:22:31,075 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:22:31,078 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.id = ?
+2026-08-09 12:22:31,080 INFO sqlalchemy.engine.Engine [generated in 0.00134s] ('6e98a807-4b43-440f-a0f1-68e52fbbc9d1',)
+2026-08-09 12:22:31,090 INFO sqlalchemy.engine.Engine SELECT count(users.id) AS count_1 
+FROM users
+2026-08-09 12:22:31,091 INFO sqlalchemy.engine.Engine [generated in 0.00148s] ()
+2026-08-09 12:22:31,099 INFO sqlalchemy.engine.Engine SELECT count(subjects.id) AS count_1 
+FROM subjects
+2026-08-09 12:22:31,100 INFO sqlalchemy.engine.Engine [generated in 0.00160s] ()
+2026-08-09 12:22:31,108 INFO sqlalchemy.engine.Engine SELECT count(questions.id) AS count_1 
+FROM questions
+2026-08-09 12:22:31,109 INFO sqlalchemy.engine.Engine [generated in 0.00155s] ()
+2026-08-09 12:22:31,116 INFO sqlalchemy.engine.Engine SELECT count(test_sessions.id) AS count_1 
+FROM test_sessions
+2026-08-09 12:22:31,117 INFO sqlalchemy.engine.Engine [generated in 0.00144s] ()
+2026-08-09 12:22:31,125 INFO sqlalchemy.engine.Engine SELECT count(study_plans.id) AS count_1 
+FROM study_plans
+2026-08-09 12:22:31,126 INFO sqlalchemy.engine.Engine [generated in 0.00144s] ()
+2026-08-09 12:22:31,131 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:3694 - "GET /api/v1/admin/stats HTTP/1.1" 200 OK
+2026-08-09 12:22:33,197 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:22:33,198 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.id = ?
+2026-08-09 12:22:33,198 INFO sqlalchemy.engine.Engine [cached since 2.121s ago] ('6e98a807-4b43-440f-a0f1-68e52fbbc9d1',)
+2026-08-09 12:22:33,203 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users ORDER BY users.created_at DESC
+ LIMIT ? OFFSET ?
+2026-08-09 12:22:33,203 INFO sqlalchemy.engine.Engine [generated in 0.00066s] (50, 0)
+2026-08-09 12:22:33,206 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:3699 - "GET /api/v1/admin/users HTTP/1.1" 200 OK
+INFO:     127.0.0.1:3703 - "GET /api/v1/admin/questions HTTP/1.1" 405 Method Not Allowed
+2026-08-09 12:27:39,698 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:27:39,701 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.email = ?
+2026-08-09 12:27:39,703 INFO sqlalchemy.engine.Engine [cached since 433.7s ago] ('alice@example.com',)
+2026-08-09 12:27:39,783 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:30043 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+2026-08-09 12:27:41,813 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:27:41,817 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.id = ?
+2026-08-09 12:27:41,818 INFO sqlalchemy.engine.Engine [cached since 310.7s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc',)
+2026-08-09 12:27:41,823 INFO sqlalchemy.engine.Engine SELECT count(test_sessions.id) AS count_1 
+FROM test_sessions 
+WHERE test_sessions.user_id = ? AND test_sessions.status = ?
+2026-08-09 12:27:41,824 INFO sqlalchemy.engine.Engine [generated in 0.00159s] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc', 'completed')
+2026-08-09 12:27:41,830 INFO sqlalchemy.engine.Engine SELECT test_sessions.id, test_sessions.user_id, test_sessions.subject_id, test_sessions.mode, test_sessions.status, test_sessions.title, test_sessions.total_questions, test_sessions.correct_count, test_sessions.wrong_count, test_sessions.blank_count, test_sessions.score, test_sessions.duration, test_sessions.started_at, test_sessions.submitted_at, test_sessions.created_at, test_sessions.updated_at, test_sessions.config 
+FROM test_sessions 
+WHERE test_sessions.user_id = ? AND test_sessions.status = ? ORDER BY test_sessions.submitted_at DESC
+ LIMIT ? OFFSET ?
+2026-08-09 12:27:41,830 INFO sqlalchemy.engine.Engine [generated in 0.00058s] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc', 'completed', 5, 0)
+2026-08-09 12:27:41,832 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:30051 - "GET /api/v1/tests/sessions/history?page=1&page_size=5 HTTP/1.1" 200 OK
+2026-08-09 12:27:43,872 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:27:43,875 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.id = ?
+2026-08-09 12:27:43,875 INFO sqlalchemy.engine.Engine [cached since 312.8s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc',)
+2026-08-09 12:27:43,877 INFO sqlalchemy.engine.Engine SELECT count(test_sessions.id) AS count_1 
+FROM test_sessions 
+WHERE test_sessions.user_id = ? AND test_sessions.status = ?
+2026-08-09 12:27:43,877 INFO sqlalchemy.engine.Engine [cached since 2.054s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc', 'completed')
+2026-08-09 12:27:43,879 INFO sqlalchemy.engine.Engine SELECT test_sessions.id, test_sessions.user_id, test_sessions.subject_id, test_sessions.mode, test_sessions.status, test_sessions.title, test_sessions.total_questions, test_sessions.correct_count, test_sessions.wrong_count, test_sessions.blank_count, test_sessions.score, test_sessions.duration, test_sessions.started_at, test_sessions.submitted_at, test_sessions.created_at, test_sessions.updated_at, test_sessions.config 
+FROM test_sessions 
+WHERE test_sessions.user_id = ? AND test_sessions.status = ? ORDER BY test_sessions.submitted_at DESC
+ LIMIT ? OFFSET ?
+2026-08-09 12:27:43,879 INFO sqlalchemy.engine.Engine [cached since 2.049s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc', 'completed', 5, 5)
+2026-08-09 12:27:43,882 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:30058 - "GET /api/v1/tests/sessions/history?page=2&page_size=5 HTTP/1.1" 200 OK
+2026-08-09 12:58:57,219 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:58:57,225 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.email = ?
+2026-08-09 12:58:57,226 INFO sqlalchemy.engine.Engine [cached since 2311s ago] ('alice@example.com',)
+2026-08-09 12:58:57,272 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:14454 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+2026-08-09 12:58:59,325 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:58:59,327 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.id = ?
+2026-08-09 12:58:59,328 INFO sqlalchemy.engine.Engine [cached since 2188s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc',)
+2026-08-09 12:58:59,342 INFO sqlalchemy.engine.Engine SELECT questions.knowledge_point_id, sum(CASE WHEN (error_questions.is_mastered = ?) THEN ? ELSE ? END) AS correct, sum(CASE WHEN (error_questions.is_mastered != ?) THEN ? ELSE ? END) AS wrong 
+FROM error_questions JOIN questions ON questions.id = error_questions.question_id 
+WHERE error_questions.user_id = ? AND questions.knowledge_point_id IS NOT NULL GROUP BY questions.knowledge_point_id
+2026-08-09 12:58:59,343 INFO sqlalchemy.engine.Engine [generated in 0.00166s] (2, 1, 0, 2, 1, 0, '6a33d3b3-27a0-409d-8fde-9bea68e898dc')
+2026-08-09 12:58:59,352 INFO sqlalchemy.engine.Engine SELECT knowledge_points.id, knowledge_points.subject_id, knowledge_points.name, knowledge_points.code, knowledge_points.parent_id, knowledge_points.level, knowledge_points.description, knowledge_points.importance, knowledge_points.frequency, knowledge_points.is_active, knowledge_points.weight, knowledge_points.created_at, knowledge_points.updated_at 
+FROM knowledge_points 
+WHERE knowledge_points.id IN (?, ?)
+2026-08-09 12:58:59,353 INFO sqlalchemy.engine.Engine [generated in 0.00131s] ('0cf42d41-2425-4700-becf-262118b9728c', '726ed382-d672-434e-8db3-39477e824151')
+2026-08-09 12:58:59,358 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:14457 - "GET /api/v1/study-plans/weak-points HTTP/1.1" 200 OK
+2026-08-09 12:59:01,398 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 12:59:01,400 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.id = ?
+2026-08-09 12:59:01,401 INFO sqlalchemy.engine.Engine [cached since 2190s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc',)
+2026-08-09 12:59:01,408 INFO sqlalchemy.engine.Engine SELECT error_questions.id, error_questions.user_id, error_questions.question_id, error_questions.test_session_id, error_questions.wrong_answer, error_questions.user_answer, error_questions.is_mastered, error_questions.mastery_level, error_questions.review_count, error_questions.last_reviewed_at, error_questions.notes, error_questions.tags, error_questions.created_at, error_questions.updated_at 
+FROM error_questions 
+WHERE error_questions.user_id = ? ORDER BY error_questions.created_at DESC
+ LIMIT ? OFFSET ?
+2026-08-09 12:59:01,409 INFO sqlalchemy.engine.Engine [generated in 0.00107s] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc', 50, 0)
+2026-08-09 12:59:01,415 INFO sqlalchemy.engine.Engine SELECT count(*) AS count_1 
+FROM error_questions 
+WHERE error_questions.user_id = ?
+2026-08-09 12:59:01,417 INFO sqlalchemy.engine.Engine [generated in 0.00136s] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc',)
+2026-08-09 12:59:01,423 INFO sqlalchemy.engine.Engine SELECT questions.id, questions.subject_id, questions.knowledge_point_id, questions.type, questions.difficulty, questions.content, questions.options, questions.answer, questions.analysis, questions.source, questions.year, questions.correct_count, questions.wrong_count, questions.is_master, questions.is_active, questions.created_at, questions.updated_at 
+FROM questions 
+WHERE questions.id IN (?, ?)
+2026-08-09 12:59:01,424 INFO sqlalchemy.engine.Engine [generated in 0.00151s] ('1a61c362-6dfb-45a4-9b15-a38b8886deaf', '436b92d1-db2d-4655-a76f-a43e8378bf87')
+2026-08-09 12:59:01,430 INFO sqlalchemy.engine.Engine SELECT knowledge_points.id, knowledge_points.subject_id, knowledge_points.name, knowledge_points.code, knowledge_points.parent_id, knowledge_points.level, knowledge_points.description, knowledge_points.importance, knowledge_points.frequency, knowledge_points.is_active, knowledge_points.weight, knowledge_points.created_at, knowledge_points.updated_at 
+FROM knowledge_points 
+WHERE knowledge_points.id IN (?, ?)
+2026-08-09 12:59:01,431 INFO sqlalchemy.engine.Engine [cached since 2.079s ago] ('726ed382-d672-434e-8db3-39477e824151', '0cf42d41-2425-4700-becf-262118b9728c')
+2026-08-09 12:59:01,435 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:14459 - "GET /api/v1/error-questions HTTP/1.1" 200 OK
+2026-08-09 13:12:56,494 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 13:12:56,497 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.email = ?
+2026-08-09 13:12:56,498 INFO sqlalchemy.engine.Engine [cached since 3150s ago] ('alice@example.com',)
+2026-08-09 13:12:56,520 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:1067 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+2026-08-09 13:12:58,538 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 13:12:58,541 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.id = ?
+2026-08-09 13:12:58,541 INFO sqlalchemy.engine.Engine [cached since 3027s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc',)
+2026-08-09 13:12:58,545 INFO sqlalchemy.engine.Engine SELECT study_plans.id, study_plans.user_id, study_plans.subject_id, study_plans.name, study_plans.description, study_plans.phase, study_plans.status, study_plans.target_score, study_plans.start_date, study_plans.end_date, study_plans.target_date, study_plans.daily_hours, study_plans.progress, study_plans.total_tasks, study_plans.completed_tasks, study_plans.created_at, study_plans.updated_at 
+FROM study_plans 
+WHERE study_plans.user_id = ? ORDER BY study_plans.created_at DESC
+ LIMIT ? OFFSET ?
+2026-08-09 13:12:58,545 INFO sqlalchemy.engine.Engine [generated in 0.00044s] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc', 20, 0)
+2026-08-09 13:12:58,547 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:12:58,549 INFO sqlalchemy.engine.Engine [generated in 0.00055s] ('4ccc984a-1d1b-47ea-b084-0d701251dcf9',)
+2026-08-09 13:12:58,551 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:12:58,551 INFO sqlalchemy.engine.Engine [cached since 0.003938s ago] ('84b36831-7274-499e-a045-50f833d652cf',)
+2026-08-09 13:12:58,555 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:12:58,556 INFO sqlalchemy.engine.Engine [cached since 0.007399s ago] ('04344c50-ec01-41d6-ab34-afd8743b07b6',)
+2026-08-09 13:12:58,558 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:12:58,558 INFO sqlalchemy.engine.Engine [cached since 0.009989s ago] ('73d230e9-031e-4d0e-92bf-83afdab3a31c',)
+2026-08-09 13:12:58,560 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:12:58,560 INFO sqlalchemy.engine.Engine [cached since 0.01186s ago] ('6bc8bcb9-c708-4e3f-a940-0bc2717c2d35',)
+2026-08-09 13:12:58,562 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:1070 - "GET /api/v1/study-plans HTTP/1.1" 200 OK
+2026-08-09 13:13:41,850 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 13:13:41,854 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.email = ?
+2026-08-09 13:13:41,855 INFO sqlalchemy.engine.Engine [cached since 3196s ago] ('alice@example.com',)
+2026-08-09 13:13:41,899 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:47455 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+2026-08-09 13:13:43,937 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 13:13:43,940 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.id = ?
+2026-08-09 13:13:43,941 INFO sqlalchemy.engine.Engine [cached since 3073s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc',)
+2026-08-09 13:13:43,944 INFO sqlalchemy.engine.Engine SELECT study_plans.id, study_plans.user_id, study_plans.subject_id, study_plans.name, study_plans.description, study_plans.phase, study_plans.status, study_plans.target_score, study_plans.start_date, study_plans.end_date, study_plans.target_date, study_plans.daily_hours, study_plans.progress, study_plans.total_tasks, study_plans.completed_tasks, study_plans.created_at, study_plans.updated_at 
+FROM study_plans 
+WHERE study_plans.user_id = ? ORDER BY study_plans.created_at DESC
+ LIMIT ? OFFSET ?
+2026-08-09 13:13:43,945 INFO sqlalchemy.engine.Engine [cached since 45.4s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc', 20, 0)
+2026-08-09 13:13:43,947 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:13:43,948 INFO sqlalchemy.engine.Engine [cached since 45.4s ago] ('4ccc984a-1d1b-47ea-b084-0d701251dcf9',)
+2026-08-09 13:13:43,950 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:13:43,950 INFO sqlalchemy.engine.Engine [cached since 45.4s ago] ('84b36831-7274-499e-a045-50f833d652cf',)
+2026-08-09 13:13:43,953 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:13:43,953 INFO sqlalchemy.engine.Engine [cached since 45.4s ago] ('04344c50-ec01-41d6-ab34-afd8743b07b6',)
+2026-08-09 13:13:43,955 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:13:43,955 INFO sqlalchemy.engine.Engine [cached since 45.4s ago] ('73d230e9-031e-4d0e-92bf-83afdab3a31c',)
+2026-08-09 13:13:43,957 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:13:43,957 INFO sqlalchemy.engine.Engine [cached since 45.41s ago] ('6bc8bcb9-c708-4e3f-a940-0bc2717c2d35',)
+2026-08-09 13:13:43,960 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:47457 - "GET /api/v1/study-plans HTTP/1.1" 200 OK
+2026-08-09 13:13:45,994 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 13:13:45,996 INFO sqlalchemy.engine.Engine SELECT users.id, users.email, users.password, users.nickname, users.avatar, users.role, users.is_active, users.is_verified, users.created_at, users.updated_at, users.last_login, users.settings 
+FROM users 
+WHERE users.id = ?
+2026-08-09 13:13:45,997 INFO sqlalchemy.engine.Engine [cached since 3075s ago] ('6a33d3b3-27a0-409d-8fde-9bea68e898dc',)
+2026-08-09 13:13:46,002 INFO sqlalchemy.engine.Engine SELECT study_plans.id, study_plans.user_id, study_plans.subject_id, study_plans.name, study_plans.description, study_plans.phase, study_plans.status, study_plans.target_score, study_plans.start_date, study_plans.end_date, study_plans.target_date, study_plans.daily_hours, study_plans.progress, study_plans.total_tasks, study_plans.completed_tasks, study_plans.created_at, study_plans.updated_at 
+FROM study_plans 
+WHERE study_plans.id = ? AND study_plans.user_id = ?
+2026-08-09 13:13:46,003 INFO sqlalchemy.engine.Engine [generated in 0.00082s] ('4ccc984a-1d1b-47ea-b084-0d701251dcf9', '6a33d3b3-27a0-409d-8fde-9bea68e898dc')
+2026-08-09 13:13:46,013 INFO sqlalchemy.engine.Engine COMMIT
+2026-08-09 13:13:46,017 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-09 13:13:46,022 INFO sqlalchemy.engine.Engine SELECT study_plans.id, study_plans.user_id, study_plans.subject_id, study_plans.name, study_plans.description, study_plans.phase, study_plans.status, study_plans.target_score, study_plans.start_date, study_plans.end_date, study_plans.target_date, study_plans.daily_hours, study_plans.progress, study_plans.total_tasks, study_plans.completed_tasks, study_plans.created_at, study_plans.updated_at 
+FROM study_plans 
+WHERE study_plans.id = ?
+2026-08-09 13:13:46,022 INFO sqlalchemy.engine.Engine [generated in 0.00090s] ('4ccc984a-1d1b-47ea-b084-0d701251dcf9',)
+2026-08-09 13:13:46,027 INFO sqlalchemy.engine.Engine SELECT plan_tasks.id, plan_tasks.study_plan_id, plan_tasks.type, plan_tasks.title, plan_tasks.description, plan_tasks.knowledge_point_ids, plan_tasks.resource_url, plan_tasks.scheduled_date, plan_tasks.completed_date, plan_tasks.expected_duration, plan_tasks.actual_duration, plan_tasks.priority, plan_tasks.status, plan_tasks.day_index, plan_tasks.notes, plan_tasks.created_at, plan_tasks.updated_at 
+FROM plan_tasks 
+WHERE plan_tasks.study_plan_id = ? ORDER BY plan_tasks.day_index
+2026-08-09 13:13:46,028 INFO sqlalchemy.engine.Engine [cached since 47.48s ago] ('4ccc984a-1d1b-47ea-b084-0d701251dcf9',)
+2026-08-09 13:13:46,031 INFO sqlalchemy.engine.Engine COMMIT
+INFO:     127.0.0.1:47460 - "PUT /api/v1/study-plans/4ccc984a-1d1b-47ea-b084-0d701251dcf9 HTTP/1.1" 200 OK
