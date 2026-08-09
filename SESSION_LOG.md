@@ -2,7 +2,7 @@
 
 > 记录人：Claude Code | Agent: tfxjjhfnjialcuju  
 > 项目根目录：`D:\rep\kaoyan_test_platform`  
-> 最后更新：2026-08-08 16:50 GMT+8
+> 最后更新：2026-08-09 12:30 GMT+8
 
 ---
 
@@ -53,6 +53,9 @@ kaoyan_test_platform/
 
 | 提交 | 内容 |
 |------|------|
+| `ff8f9b5` | docs: SESSION_LOG.md（完整开发日志） |
+| `d06c306` | feat: AdminPage（用户/题目/科目管理 + 统计） |
+| `74fd55a` | feat(PracticePage): navigate state.mode 自动开练 |
 | `6fb5b22` | fix: ErrorQuestion 自动写入（补 import uuid） |
 | `73985ba` | feat: PracticePage/TestResultPage/ErrorBookPage 接线 |
 | `6d805ee` | feat: HistoryPage/DashboardPage 接线 |
@@ -267,7 +270,7 @@ Dashboard "模拟考试" 按钮：
 ```tsx
 navigate('/practice', { state: { mode: 'MOCK_EXAM' } })
 ```
-PracticePage 当前 useEffect 不读取 navigate state，依赖 URL subjectId 或 setupPhase 选科目。若需从 Dashboard 直接跳转开练，需扩展 PracticePage 支持 state.mode。
+PracticePage 已支持 navigate state.mode 自动开练（提交 `74fd55a`）。
 
 ### 7. session 恢复逻辑
 PracticePage useEffect 先查 `getSessionDetail('current')`，若有进行中会话直接恢复答题；无会话则进入 setupPhase 选科目。
@@ -288,8 +291,8 @@ PracticePage useEffect 先查 `getSessionDetail('current')`，若有进行中会
 ## 十、待办事项
 
 ### 高优先级
-1. **AdminPage 新增** — 后端有完整 `/admin/*` 端点（用户管理、题目管理、统计），前端缺管理页面。建议新建 `client/src/pages/AdminPage.tsx`，需 ADMIN 角色权限。
-2. **PracticePage 支持 navigate state** — Dashboard "模拟考试" 按钮传 `state: {mode}`，PracticePage 当前不处理，建议扩展。
+1. ~~**AdminPage 新增**~~ ✅ 已完成（提交 `d06c306`）
+2. ~~**PracticePage 支持 navigate state**~~ ✅ 已完成（提交 `74fd55a`）
 
 ### 中优先级
 3. **SubjectsPage 后端持久化** — 当前 `/subjects/selection` 404 保存走 localStorage，可考虑改用 `POST /users/me` 或新增后端端点。
@@ -314,11 +317,10 @@ server/uvicorn_*.out  server/uvicorn_*.err
 client/vite_run.out   client/vite_run.err
 ```
 
-**临时探针（需保留可重跑）**
+**临时探针（本次新增，不入库）**
 ```
-server/_probe_setup.py   # DB 探针（当前内容：查 subjects）
-server/_probe_db.py      # DB 整体状态（表/记录数）
-server/_probe_admin.py   # admin 统计探针
+server/_probe_admin.py   # Admin API 探针
+server/_probe_history.py  # Session history 分页验证
 ```
 
 ---
