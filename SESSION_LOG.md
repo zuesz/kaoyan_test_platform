@@ -2,7 +2,7 @@
 
 > 记录人：Claude Code | Agent: tfxjjhfnjialcuju  
 > 项目根目录：`D:\rep\kaoyan_test_platform`  
-> 最后更新：2026-08-09 12:30 GMT+8
+> 最后更新：2026-08-09 13:00 GMT+8
 
 ---
 
@@ -297,8 +297,8 @@ PracticePage useEffect 先查 `getSessionDetail('current')`，若有进行中会
 ### 中优先级
 3. **SubjectsPage 后端持久化** — 当前 `/subjects/selection` 404 保存走 localStorage，可考虑改用 `POST /users/me` 或新增后端端点。
 4. **PUT /study-plans/{id} 422 问题** — 请求体 schema 不对齐，Pydantic model 需修正。
-5. **knowledge_points 数据为空** — 题目没有挂知识点，weak_points 展示受限。
-6. **Session history 分页** — 后端用 `page/page_size` 分页，前端 HistoryPage 当前每页用 `rowsPerPage` 控制，需确认 total 是否准确。
+5. ~~**knowledge_points 数据为空**~~ ✅ 已完成（2026-08-09）— 初始化 35 个知识点并为 23 题分配，weak_points 端点返回真实数据。
+6. ~~**Session history 分页**~~ ✅ 已确认正常（2026-08-09）— total=8，page1=5，page2=3，API 正常。
 
 ### 低优先级
 7. **AdminPage → seed-questions** — 批量导入题目（admin.py 已有 `POST /admin/seed-questions`）。
