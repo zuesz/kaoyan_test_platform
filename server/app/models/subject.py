@@ -70,17 +70,20 @@ class KnowledgePoint(Base):
 
 
 class SubjectSelection(Base):
-    """Subject selection for user."""
+    """Subject selection for user (exam-type based, not subject-based)."""
     __tablename__ = "subject_selections"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
     user_id = Column(String(36), nullable=False, index=True)
-    subject_id = Column(String(36), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
-    priority = Column(Integer, default=1, nullable=False)
-    target_score = Column(Integer, nullable=True)
-    is_selected = Column(Boolean, default=True, nullable=False)
-    selected_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    politics = Column(Boolean, default=True, nullable=False)
+    english_type = Column(String(50), default='english_1', nullable=False)
+    math_type = Column(String(50), default='math_1', nullable=False)
+    major_category = Column(String(50), nullable=True)
+    major_code = Column(String(50), nullable=True)
+    unified_exam_code = Column(String(50), nullable=True)
+    self_defined_exam = Column(String(50), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     def __repr__(self):
-        return f"<SubjectSelection user={self.user_id} subject={self.subject_id}>"
+        return f"<SubjectSelection user={self.user_id} politics={self.politics}>"
