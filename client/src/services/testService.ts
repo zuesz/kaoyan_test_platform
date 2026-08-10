@@ -58,6 +58,8 @@ export interface TypeBreakdown {
 export async function startTest(params: {
   mode: TestMode
   subject_id?: string
+  subject_ids?: string[]        // 多科目模式
+  subject_order?: string[]
   question_count?: number
   difficulty?: string
   time_limit?: number
@@ -120,6 +122,7 @@ export async function getSessionDetail(sessionId: string): Promise<{
   session: TestSession
   questions: any[]
   answers: TestAnswer[]
+  subjects?: Record<string, { id: string; name: string; code: string }>
 }> {
   const response = await api.get(`/tests/sessions/${sessionId}`)
   return response.data
