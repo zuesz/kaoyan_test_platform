@@ -7,7 +7,9 @@ from datetime import datetime
 class TestStartRequest(BaseModel):
     """Schema for starting a test session (JSON body from frontend)."""
     mode: str = Field(default="PRACTICE", description="PRACTICE | MOCK_EXAM | CHAPTER_TEST")
-    subject_id: Optional[str] = None
+    subject_id: Optional[str] = None  # 单一科目（兼容旧版）
+    subject_ids: Optional[List[str]] = None  # 多科目
+    subject_order: Optional[List[str]] = None  # 科目答题顺序
     question_count: int = Field(default=20, ge=1, le=200)
     difficulty: Optional[str] = None
     time_limit: Optional[int] = None

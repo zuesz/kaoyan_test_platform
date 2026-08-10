@@ -1,15 +1,17 @@
 """Test session management API endpoints."""
 import random
 import uuid
+import json
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Body, status, Header
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, cast, Integer
 from datetime import datetime
+from typing import Optional
 
 from app.core.database import get_db
-from app.core.security import get_current_active_user
+from app.core.security import get_current_active_user, get_password_hash, decode_token
 from app.models.user import User
 from app.models.test import TestSession, TestAnswer
 from app.models.question import Question
@@ -17,6 +19,48 @@ from app.models.subject import Subject, KnowledgePoint
 from app.schemas.test import TestStartRequest
 
 router = APIRouter(prefix="/tests", tags=["Tests"])
+
+
+# ──────────────────────────────────────────────
+# Guest account helpers
+# ──────────────────────────────────────────────
+
+async def get_or_create_guest_user(db: AsyncSession) -> User:
+    """Get or create a guest user for unauthenticated sessions."""
+    guest_email = "guest@kaoyan.local"
+    result = await db.execute(select(User).where(User.email == guest_email))
+    guest = result.scalar_one_or_none()
+    if not guest:
+        guest = User(
+            email=guest_email,
+            password=get_password_hash(str(uuid.uuid4())),
+            nickname="游客",
+        )
+        db.add(guest)
+        await db.flush()
+    return guest
+
+
+async def resolve_user(
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Resolve current user: token auth → guest fallback (no 401)."""
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:]
+        try:
+            payload = decode_token(token)
+            if payload:
+                from app.models.user import User as U
+                user_id: str = payload.get("sub")
+                if user_id:
+                    result = await db.execute(select(U).where(U.id == user_id))
+                    user = result.scalar_one_or_none()
+                    if user and user.is_active:
+                        return user
+        except Exception:
+            pass
+    return await get_or_create_guest_user(db)
 
 
 # ──────────────────────────────────────────────
@@ -30,6 +74,8 @@ def _session_to_dict(session: TestSession) -> dict:
         "user_id": session.user_id,
         "mode": session.mode,
         "subject_id": session.subject_id,
+        "subject_ids": session.subject_ids or [],
+        "subject_order": session.subject_order or [],
         "question_count": session.total_questions,
         "status": session.status,
         "title": session.title,
@@ -64,7 +110,7 @@ def _answer_to_dict(answer: TestAnswer) -> dict:
 
 
 def _question_to_dict(q: Question) -> dict:
-    """Convert a Question model instance to a dict (answer stripped for security)."""
+    """Convert a Question model instance to a dict."""
     return {
         "id": str(q.id),
         "subject_id": q.subject_id,
@@ -99,16 +145,77 @@ def _is_answer_correct(user_answer: str, correct_answer: str) -> bool:
     return _normalize_answer(user_answer) == _normalize_answer(correct_answer)
 
 
+async def _select_questions_multi(
+    db: AsyncSession,
+    subject_ids: list[str],
+    question_count: int,
+    difficulty: Optional[str],
+    shuffle: bool,
+    seed: Optional[int],
+) -> list[tuple[Question, str]]:
+    """Select questions evenly distributed across subjects.
+    Returns list of (Question, subject_id) tuples.
+    """
+    if not subject_ids:
+        return []
+
+    # Load all questions grouped by subject
+    per_subject: dict[str, list[Question]] = {}
+    for sid in subject_ids:
+        query = select(Question).where(
+            Question.is_active == True,
+            Question.subject_id == sid,
+        )
+        if difficulty:
+            query = query.where(Question.difficulty == difficulty)
+        result = await db.execute(query)
+        per_subject[sid] = list(result.scalars().all())
+
+    # Remove subjects with no questions
+    per_subject = {k: v for k, v in per_subject.items() if v}
+
+    if not per_subject:
+        return []
+
+    # Calculate per-subject quota (round-robin with remainder for early subjects)
+    total_available = sum(len(v) for v in per_subject.values())
+    actual_count = min(question_count, total_available)
+
+    if shuffle:
+        rng = random.Random(seed)
+    else:
+        rng = random.Random(0)
+
+    # Shuffle each subject pool
+    for sid in per_subject:
+        rng.shuffle(per_subject[sid])
+
+    # Distribute: each subject gets floor(quota) or ceil depending on remainder
+    subjects_with_q = list(per_subject.keys())
+    base_quota = actual_count // len(subjects_with_q)
+    remainder = actual_count % len(subjects_with_q)
+
+    selected: list[tuple[Question, str]] = []
+    for idx, sid in enumerate(subjects_with_q):
+        quota = base_quota + (1 if idx < remainder else 0)
+        selected.extend((q, sid) for q in per_subject[sid][:quota])
+
+    # Shuffle the final merged list
+    rng.shuffle(selected)
+
+    return selected[:actual_count]
+
+
 async def _select_questions(
     db: AsyncSession,
     mode: str,
-    subject_id: str | None,
+    subject_id: Optional[str],
     question_count: int,
-    difficulty: str | None,
-    shuffle: bool = True,
-    seed: int | None = None,
+    difficulty: Optional[str],
+    shuffle: bool,
+    seed: Optional[int],
 ) -> list[Question]:
-    """Select questions based on mode and filters."""
+    """Select questions based on mode and filters (single subject, legacy)."""
     query = select(Question).where(Question.is_active == True)
 
     if subject_id:
@@ -124,29 +231,38 @@ async def _select_questions(
         return []
 
     if shuffle:
-        if seed is not None:
-            rng = random.Random(seed)
-        else:
-            rng = random.Random()
+        rng = random.Random(seed)
+    else:
+        rng = random.Random()
         rng.shuffle(all_questions)
 
-    # For chapter mode, prefer questions with knowledge_point set
     if mode == "CHAPTER_TEST":
         with_kp = [q for q in all_questions if q.knowledge_point_id]
         without_kp = [q for q in all_questions if not q.knowledge_point_id]
-        # Interleave: one from with_kp, then one from without_kp, repeat
         interleaved = []
         wi, wo = 0, 0
         while wi < len(with_kp) or wo < len(without_kp):
             if wi < len(with_kp):
-                interleaved.append(with_kp[wi])
-                wi += 1
+                interleaved.append(with_kp[wi]); wi += 1
             if wo < len(without_kp):
-                interleaved.append(without_kp[wo])
-                wo += 1
+                interleaved.append(without_kp[wo]); wo += 1
         all_questions = interleaved
 
     return all_questions[:question_count]
+
+
+async def _load_subject_info(db: AsyncSession, subject_ids: list[str]) -> dict[str, dict]:
+    """Load subject name/code info for a list of subject IDs."""
+    if not subject_ids:
+        return {}
+    result = await db.execute(
+        select(Subject).where(Subject.id.in_(subject_ids))
+    )
+    subjects = result.scalars().all()
+    return {
+        str(s.id): {"id": str(s.id), "name": s.name, "code": s.code}
+        for s in subjects
+    }
 
 
 # ──────────────────────────────────────────────
@@ -156,21 +272,79 @@ async def _select_questions(
 @router.post("/sessions/start")
 async def start_test_session(
     payload: TestStartRequest,
-    current_user: User = Depends(get_current_active_user),
+    authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Start a new test session, randomly selecting questions."""
+    """Start a new test session.
+    Supports single subject (subject_id) or multi-subject (subject_ids + subject_order).
+    """
+    current_user = await resolve_user(authorization, db)
+    user_id = str(current_user.id)
+
     mode = payload.mode
     subject_id = payload.subject_id
+    subject_ids = payload.subject_ids
+    subject_order = payload.subject_order
     question_count = payload.question_count
     difficulty = payload.difficulty
     time_limit = payload.time_limit
     shuffle = payload.shuffle
     seed = payload.seed
 
-    user_id = str(current_user.id)
+    # Multi-subject mode
+    if subject_ids:
+        subject_ids = list(dict.fromkeys(subject_ids))  # deduplicate, preserve order
+        if not subject_order:
+            subject_order = list(subject_ids)
 
-    # Resolve subject: if not provided, pick the user's first selected subject
+        selected = await _select_questions_multi(
+            db=db,
+            subject_ids=subject_ids,
+            question_count=question_count,
+            difficulty=difficulty,
+            shuffle=shuffle,
+            seed=seed,
+        )
+
+        if not selected:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No questions available for the selected subjects.",
+            )
+
+        # Use first subject as primary subject_id
+        primary_subject = subject_ids[0]
+
+        session = TestSession(
+            user_id=user_id,
+            subject_id=primary_subject,
+            subject_ids=subject_ids,
+            subject_order=subject_order,
+            mode=mode,
+            status="in_progress",
+            total_questions=len(selected),
+            title=f"{mode.replace('_', ' ').title()} Test",
+            config={"time_limit": time_limit, "shuffle": shuffle, "seed": seed},
+            started_at=datetime.utcnow(),
+        )
+        db.add(session)
+        await db.flush()
+
+        for q, _ in selected:
+            db.add(TestAnswer(
+                test_session_id=str(session.id),
+                question_id=str(q.id),
+                user_answer=None,
+                is_correct=False,
+                is_blank=True,
+                score=0.0,
+            ))
+
+        await db.commit()
+        await db.refresh(session)
+        return _session_to_dict(session)
+
+    # Single-subject mode (legacy)
     resolved_subject_id = subject_id
     if not resolved_subject_id:
         sub_result = await db.execute(
@@ -185,7 +359,6 @@ async def start_test_session(
                 detail="No active subject found. Please provide subject_id or ensure subjects exist.",
             )
 
-    # Select questions
     questions = await _select_questions(
         db=db,
         mode=mode,
@@ -202,10 +375,11 @@ async def start_test_session(
             detail="No questions available matching the criteria.",
         )
 
-    # Create session
     session = TestSession(
         user_id=user_id,
         subject_id=resolved_subject_id,
+        subject_ids=[resolved_subject_id],
+        subject_order=[resolved_subject_id],
         mode=mode,
         status="in_progress",
         total_questions=len(questions),
@@ -214,19 +388,17 @@ async def start_test_session(
         started_at=datetime.utcnow(),
     )
     db.add(session)
-    await db.flush()  # get session.id
+    await db.flush()
 
-    # Create answer records for each question (blank)
     for q in questions:
-        answer = TestAnswer(
+        db.add(TestAnswer(
             test_session_id=str(session.id),
             question_id=str(q.id),
             user_answer=None,
             is_correct=False,
             is_blank=True,
             score=0.0,
-        )
-        db.add(answer)
+        ))
 
     await db.commit()
     await db.refresh(session)
@@ -240,10 +412,11 @@ async def start_test_session(
 
 @router.get("/sessions/current")
 async def get_current_session(
-    current_user: User = Depends(get_current_active_user),
+    authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
     """Get the current in-progress test session (if any)."""
+    current_user = await resolve_user(authorization, db)
     user_id = str(current_user.id)
     result = await db.execute(
         select(TestSession)
@@ -279,7 +452,6 @@ async def get_test_history(
     """Get paginated test history (completed sessions only)."""
     user_id = str(current_user.id)
 
-    # Total count
     count_result = await db.execute(
         select(func.count(TestSession.id)).where(
             TestSession.user_id == user_id,
@@ -288,7 +460,6 @@ async def get_test_history(
     )
     total = count_result.scalar() or 0
 
-    # Paginated data
     offset = (page - 1) * page_size
     result = await db.execute(
         select(TestSession)
@@ -316,10 +487,11 @@ async def get_test_history(
 async def submit_answer(
     session_id: str,
     body: dict,
-    current_user: User = Depends(get_current_active_user),
+    authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
     """Submit an answer for a single question in an in-progress session."""
+    current_user = await resolve_user(authorization, db)
     user_id = str(current_user.id)
 
     question_id = body.get("question_id")
@@ -330,7 +502,6 @@ async def submit_answer(
             detail="question_id is required.",
         )
 
-    # Verify session belongs to user and is in_progress
     session_result = await db.execute(
         select(TestSession).where(
             TestSession.id == session_id,
@@ -345,7 +516,6 @@ async def submit_answer(
             detail="Test session not found or already submitted.",
         )
 
-    # Find the answer record
     answer_result = await db.execute(
         select(TestAnswer).where(
             TestAnswer.test_session_id == session_id,
@@ -359,13 +529,11 @@ async def submit_answer(
             detail="Answer record not found for this question.",
         )
 
-    # Get question to compare answers
     q_result = await db.execute(
         select(Question).where(Question.id == question_id)
     )
     question = q_result.scalar_one_or_none()
 
-    # Normalize and store answer
     answer.user_answer = user_answer
     answer.is_blank = user_answer is None or str(user_answer).strip() == ""
     answer.updated_at = datetime.utcnow()
@@ -374,7 +542,6 @@ async def submit_answer(
         correct = _is_answer_correct(str(user_answer), question.answer)
         answer.is_correct = correct
         answer.is_blank = False
-        # Update question stats (optional but helpful)
         if correct:
             question.correct_count = (question.correct_count or 0) + 1
         else:
@@ -395,13 +562,13 @@ async def submit_answer(
 @router.get("/sessions/{session_id}/result")
 async def get_test_result(
     session_id: str,
-    current_user: User = Depends(get_current_active_user),
+    authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
     """Get the result of a submitted test session."""
+    current_user = await resolve_user(authorization, db)
     user_id = str(current_user.id)
 
-    # Load session
     session_result = await db.execute(
         select(TestSession).where(
             TestSession.id == session_id,
@@ -415,13 +582,11 @@ async def get_test_result(
             detail="Test session not found.",
         )
 
-    # Load answers
     answers_result = await db.execute(
         select(TestAnswer).where(TestAnswer.test_session_id == session_id)
     )
     answers = list(answers_result.scalars().all())
 
-    # Compute weak points: knowledge points with most wrong answers
     weak_points_map: dict[str, dict] = {}
     for ans in answers:
         if not ans.is_correct and ans.question_id:
@@ -437,7 +602,6 @@ async def get_test_result(
 
     weak_points = sorted(weak_points_map.values(), key=lambda x: x["wrong_count"], reverse=True)
 
-    # Compute type breakdown
     type_map: dict[str, dict] = {}
     for ans in answers:
         if ans.question_id:
@@ -463,7 +627,6 @@ async def get_test_result(
         for qt, v in type_map.items()
     ]
 
-    # Load questions + knowledge-point names for review rendering
     question_ids = list({a.question_id for a in answers if a.question_id})
     questions: list[Question] = []
     kp_names: dict[str, str] = {}
@@ -482,6 +645,10 @@ async def get_test_result(
     for wp in weak_points:
         wp["kp_name"] = kp_names.get(wp["knowledge_point_id"], "未命名知识点")
 
+    # Load subject info for multi-subject sessions
+    all_subject_ids = (session.subject_ids or []) + [session.subject_id]
+    subject_info = await _load_subject_info(db, list(dict.fromkeys(all_subject_ids)))
+
     return {
         "session": _session_to_dict(session),
         "answers": [_answer_to_dict(a) for a in answers],
@@ -489,6 +656,7 @@ async def get_test_result(
         "weak_points": weak_points,
         "type_breakdown": type_breakdown,
         "knowledge_points": kp_names,
+        "subjects": subject_info,
     }
 
 
@@ -499,10 +667,11 @@ async def get_test_result(
 @router.get("/sessions/{session_id:uuid}")
 async def get_test_session_detail(
     session_id: UUID,
-    current_user: User = Depends(get_current_active_user),
+    authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
     """Get session detail including its questions and answers."""
+    current_user = await resolve_user(authorization, db)
     user_id = str(current_user.id)
 
     session_result = await db.execute(
@@ -518,13 +687,11 @@ async def get_test_session_detail(
             detail="Test session not found.",
         )
 
-    # Load answers
     answers_result = await db.execute(
         select(TestAnswer).where(TestAnswer.test_session_id == str(session_id))
     )
     answers = list(answers_result.scalars().all())
 
-    # Load questions (deduplicated via dict)
     question_ids = list({a.question_id for a in answers})
     if question_ids:
         questions_result = await db.execute(
@@ -534,10 +701,15 @@ async def get_test_session_detail(
     else:
         questions = []
 
+    # Load subject info for multi-subject sessions
+    all_subject_ids = (session.subject_ids or []) + [session.subject_id]
+    subject_info = await _load_subject_info(db, list(dict.fromkeys(all_subject_ids)))
+
     return {
         "session": _session_to_dict(session),
         "questions": [_question_to_dict(q) for q in questions],
         "answers": [_answer_to_dict(a) for a in answers],
+        "subjects": subject_info,
     }
 
 
@@ -548,10 +720,11 @@ async def get_test_session_detail(
 @router.post("/sessions/{session_id}/submit")
 async def submit_test_session(
     session_id: str,
-    current_user: User = Depends(get_current_active_user),
+    authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
     """Submit a test session and compute results."""
+    current_user = await resolve_user(authorization, db)
     user_id = str(current_user.id)
 
     result = await db.execute(
@@ -574,7 +747,6 @@ async def submit_test_session(
             detail="Test session already submitted.",
         )
 
-    # Compute stats from answers
     answers_result = await db.execute(
         select(TestAnswer).where(TestAnswer.test_session_id == session_id)
     )
@@ -587,7 +759,6 @@ async def submit_test_session(
     total = len(answers)
     score = round(correct_count / total * 100, 1) if total > 0 else 0.0
 
-    # Duration
     if session.started_at:
         duration = int((datetime.utcnow() - session.started_at).total_seconds())
     else:
@@ -601,13 +772,12 @@ async def submit_test_session(
     session.score = score
     session.duration = duration
 
-    # Auto-add wrong answers to error question book
+    # Auto-add wrong answers to error book
     try:
         from app.models.error_question import ErrorQuestion
         for answer in answers:
             if answer.is_correct or answer.is_blank:
                 continue
-            # Check if already recorded
             existing = await db.execute(
                 select(ErrorQuestion).where(
                     ErrorQuestion.user_id == user_id,
@@ -616,7 +786,6 @@ async def submit_test_session(
             )
             if existing.scalar_one_or_none():
                 continue
-            # Get question details
             q_result = await db.execute(
                 select(Question).where(Question.id == answer.question_id)
             )
@@ -633,7 +802,6 @@ async def submit_test_session(
             )
             db.add(error_q)
     except Exception as e:
-        # Non-fatal: don't fail submit if error-book write fails
         import traceback
         traceback.print_exc()
         print(f"[error-book] write failed: {e!r}", flush=True)
@@ -645,7 +813,7 @@ async def submit_test_session(
 
 
 # ──────────────────────────────────────────────
-# Legacy endpoints (kept for backward compat)
+# Legacy endpoints
 # ──────────────────────────────────────────────
 
 @router.get("/sessions", response_model=dict)
@@ -700,6 +868,8 @@ async def create_test_session_legacy(
     session = TestSession(
         user_id=str(current_user.id),
         subject_id=subject_id or "",
+        subject_ids=[subject_id] if subject_id else [],
+        subject_order=[subject_id] if subject_id else [],
         mode=mode,
         status="in_progress",
         total_questions=len(questions),
@@ -726,7 +896,7 @@ async def create_test_session_legacy(
 
 
 # ──────────────────────────────────────────────
-# History analytics endpoints (aligned with historyService.ts)
+# History analytics
 # ──────────────────────────────────────────────
 
 @router.get("/sessions/stats")
@@ -794,7 +964,7 @@ async def get_monthly_stats(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Per-month test counts and average scores for the current user."""
+    """Per-month test counts and average scores."""
     user_id = str(current_user.id)
     result = await db.execute(
         select(
@@ -812,7 +982,7 @@ async def get_monthly_stats(
         {"month": m, "count": c, "average_score": round(float(s), 1)}
         for m, c, s in rows
     ]
-    monthly.reverse()  # ascending order for charts
+    monthly.reverse()
     return {"data": monthly}
 
 
@@ -821,7 +991,7 @@ async def get_type_distribution(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Correct-rate distribution by question type for the current user."""
+    """Correct-rate distribution by question type."""
     user_id = str(current_user.id)
     result = await db.execute(
         select(

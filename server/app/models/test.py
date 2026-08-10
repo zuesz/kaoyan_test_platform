@@ -14,6 +14,8 @@ class TestSession(Base):
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     subject_id = Column(String(36), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
+    subject_ids = Column(JSON, default=list, nullable=False)  # 多科目列表 ["id1","id2"]
+    subject_order = Column(JSON, default=list, nullable=False)  # 答题顺序 ["id1","id2"]
     mode = Column(String(20), default="practice", nullable=False)
     status = Column(String(20), default="in_progress", nullable=False)
     title = Column(String(200), nullable=True)
