@@ -4,7 +4,7 @@ import {
   Container, Box, Typography, Paper, Grid, Button,
   Card, CardContent, CardActionArea, FormControl, InputLabel, Select, MenuItem,
   Alert, CircularProgress, Chip, Divider,
-  IconButton, Stack, Stepper, Step, StepLabel,
+  Stack, Stepper, Step, StepLabel,
 } from '@mui/material'
 import {
   BarChart as StatsIcon,
@@ -26,19 +26,23 @@ const MAJOR_CATEGORIES = [
   { value: 'other',       label: '其他专业', desc: '艺体/医学/法学等' },
 ]
 
-// 专业课分类 → 后端专业课科目 id（当前题库有：计算机408）
-const MAJOR_SPECIALIZED_MAP: Record<string, { label: string; code: string; subjectId: string }[]> = {
+// 各专业类型 → 对应的专业课列表（subjectId 从后端 getSubjects 获取后再匹配）
+// 显示用，专业课卡片列表在 Step1 动态展示
+const MAJOR_SPECIALIZED_LABELS: Record<string, { label: string; desc: string }[]> = {
   engineering: [
-    { label: '计算机408', code: 'computer_408', subjectId: '94ac82ab-d2b2-4043-9821-a7a71d70a843' },
+    { label: '计算机408', desc: '统考，覆盖数据结构/计组/OS/计网' },
   ],
   business: [
-    { label: '计算机408', code: 'computer_408', subjectId: '94ac82ab-d2b2-4043-9821-a7a71d70a843' },
+    { label: '经济类联考(396)', desc: '396数学+逻辑+写作，含微积分/逻辑/论证有效性' },
+    { label: '管理类联考(199)', desc: '199初等数学+逻辑+写作，不考高数' },
+    { label: '431金融学综合', desc: '货币金融/公司金融/国际金融' },
   ],
   liberal: [
-    { label: '计算机408', code: 'computer_408', subjectId: '94ac82ab-d2b2-4043-9821-a7a71d70a843' },
+    { label: '法学基础', desc: '宪法/民法/刑法/知识产权/诉讼法基础' },
   ],
   other: [
-    { label: '计算机408', code: 'computer_408', subjectId: '94ac82ab-d2b2-4043-9821-a7a71d70a843' },
+    { label: '经济类联考(396)', desc: '396数学+逻辑+写作' },
+    { label: '管理类联考(199)', desc: '199初等数学+逻辑+写作' },
   ],
 }
 
@@ -160,14 +164,17 @@ export default function GuestHomePage() {
       setEnglishOn(true)
       setMathOn(true)
       // 自动勾选专业课推荐
-      const recs = MAJOR_SPECIALIZED_MAP[majorCategory] || []
-      setSelectedSpecialized(recs.map(r => r.subjectId))
+      const recs = (MAJOR_SPECIALIZED_LABELS[majorCategory] || []).map(l => {
+        const found = Object.values(subjectMap).find(s => s.name === l.label)
+        return found ? found.id : null
+      }).filter(Boolean) as string[]
+      setSelectedSpecialized(recs)
     }
   }, [step, majorCategory])
 
   // 更新 subject_order（联动 majorCategory / english / math / specialized 变化）
   useEffect(() => {
-    if (step === 2 && majorCategory) {
+    if (majorCategory) {
       const order = buildSubjectOrder(
         majorCategory, englishOn, englishType, mathOn, mathType,
         selectedSpecialized, subjectMap,
@@ -259,15 +266,26 @@ export default function GuestHomePage() {
 
   const totalQuestions = subjectOrder.reduce((sum, id) => sum + (subjectCountMap[id] || 0), 0)
 
-  const specializedSubjects = majorCategory
-    ? MAJOR_SPECIALIZED_MAP[majorCategory] || []
-    : []
+  // 专业课列表：从后端拉到的科目中，按名称匹配 MAJOR_SPECIALIZED_LABELS
+  const specializedSubjects: { label: string; desc: string; subjectId: string }[] = []
+  if (majorCategory) {
+    const labels = MAJOR_SPECIALIZED_LABELS[majorCategory] || []
+    for (const { label, desc } of labels) {
+      const found = Object.values(subjectMap).find(s => s.name === label)
+      if (found) {
+        const count = subjectCountMap[found.id] || 0
+        if (count > 0) { // 只显示有题目的
+          specializedSubjects.push({ label, desc, subjectId: found.id })
+        }
+      }
+    }
+  }
 
   // ─── 渲染 ─────────────────────────────────────────────
-  const stepLabels = ['选择专业', '选择科目', '答题顺序', '开始测试']
+  // 3步：选择专业 → 选择科目 → 配置+开始（答题顺序预览嵌入Step1右侧）
+  const stepLabels = ['选择专业', '选择科目', '开始测试']
   const canGoNext = step === 0 ? !!majorCategory
-    : step === 1 ? true  // 至少政治会勾选
-    : step === 2 ? subjectOrder.length > 0
+    : step === 1 ? true
     : true
 
   return (
@@ -487,14 +505,22 @@ export default function GuestHomePage() {
                                 }}>
                                   {checked && <CheckIcon sx={{ color: 'white', fontSize: 14 }} />}
                                 </Box>
-                                <Typography fontWeight={checked ? 'bold' : 'normal'}>{sp.label}</Typography>
+                                <Box>
+                                  <Typography fontWeight={checked ? 'bold' : 'normal'}>{sp.label}</Typography>
+                                  <Typography variant="caption" color="text.secondary">{sp.desc}</Typography>
+                                </Box>
                               </Box>
-                              <Typography variant="caption" color="text.secondary">
+                              <Typography variant="caption" color={count > 0 ? 'text.primary' : 'text.disabled'}>
                                 {count > 0 ? `${count} 题` : '暂无题目'}
                               </Typography>
                             </Box>
                           )
                         })}
+                        {specializedSubjects.length === 0 && (
+                          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 2 }}>
+                            暂无题库可选专业课
+                          </Typography>
+                        )}
                       </Stack>
                     </Paper>
                   )}
@@ -572,67 +598,14 @@ export default function GuestHomePage() {
             <Box sx={{ mt: 4, display: 'flex', justifyContent: 'space-between' }}>
               <Button onClick={() => setStep(0)}>← 上一步</Button>
               <Button variant="contained" size="large" disabled={!canGoNext} onClick={() => setStep(2)}>
-                下一步：答题顺序 →
-              </Button>
-            </Box>
-          </Box>
-        )}
-
-        {/* ── Step 2: 答题顺序 ── */}
-        {step === 2 && (
-          <Box>
-            <Typography variant="h5" fontWeight="bold" sx={{ mb: 1 }}>调整答题顺序</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              决定测试时的科目顺序（↑↓按钮调整）。共 {orderedSubjects.length} 个科目，{totalQuestions} 题
-            </Typography>
-            <Paper sx={{ p: 2, mb: 3 }}>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                💡 提示：你将在测试页面看到所有题目，可以按自己意愿跳着做
-              </Typography>
-              <Stack spacing={1}>
-                {orderedSubjects.map((sub, idx) => (
-                  <Box
-                    key={sub.id}
-                    sx={{
-                      display: 'flex', alignItems: 'center', gap: 1.5, p: 1.5, borderRadius: 1,
-                      border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper',
-                    }}
-                  >
-                    <Chip label={idx + 1} size="small" color="primary" sx={{ minWidth: 28, fontWeight: 'bold' }} />
-                    <Box sx={{ flex: 1 }}>
-                      <Typography fontWeight="bold" sx={{ fontSize: '0.95rem' }}>{sub.name}</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {subjectCountMap[sub.id] || 0} 题
-                      </Typography>
-                    </Box>
-                    <IconButton size="small" onClick={() => moveSubject(sub.id, 'up')} disabled={idx === 0}>
-                      <ArrowUpIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton size="small" onClick={() => moveSubject(sub.id, 'down')} disabled={idx === orderedSubjects.length - 1}>
-                      <ArrowDownIcon fontSize="small" />
-                    </IconButton>
-                  </Box>
-                ))}
-              </Stack>
-            </Paper>
-            <Alert severity="info" sx={{ mb: 3 }}>
-              <strong>测试模式：</strong>
-              <ul style={{ margin: '8px 0 0 0', paddingLeft: 20 }}>
-                <li><strong>练习模式</strong>：做完立即显示正误，随学随练</li>
-                <li><strong>模拟考试</strong>：全部做完再提交，计时训练</li>
-              </ul>
-            </Alert>
-            <Box sx={{ mt: 4, display: 'flex', justifyContent: 'space-between' }}>
-              <Button onClick={() => setStep(1)}>← 上一步</Button>
-              <Button variant="contained" size="large" disabled={!canGoNext} onClick={() => setStep(3)}>
                 下一步：配置测试 →
               </Button>
             </Box>
           </Box>
         )}
 
-        {/* ── Step 3: 配置并开始 ── */}
-        {step === 3 && (
+        {/* ══ Step 2: 配置并开始（跳过独立答题顺序页）═ */}
+        {step === 2 && (
           <Box>
             <Typography variant="h5" fontWeight="bold" sx={{ mb: 1 }}>测试配置</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 4 }}>
@@ -699,7 +672,7 @@ export default function GuestHomePage() {
             </Paper>
 
             <Box sx={{ mt: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Button onClick={() => setStep(2)}>← 上一步</Button>
+              <Button onClick={() => setStep(1)}>← 上一步</Button>
               <Button
                 variant="contained" size="large" color="success"
                 disabled={starting || orderedSubjects.length === 0}
