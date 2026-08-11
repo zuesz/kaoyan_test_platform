@@ -687,15 +687,39 @@ export default function PracticePage() {
               上一题
             </Button>
 
-            {isLastInGroup ? (
-              isLastGroup ? (
-                <Button
-                  variant="contained" color="success" endIcon={<SendIcon />}
-                  onClick={() => setShowConfirm(true)} disabled={submitting}
-                >
-                  {submitting ? '提交中...' : '提交测试'}
-                </Button>
-              ) : (
+            {(() => {
+              if (!isLastInGroup) {
+                // 非末题 → 下一题
+                return (
+                  <Button
+                    variant="outlined" endIcon={<ArrowForwardIcon />}
+                    onClick={() => setCurrentIdxInGroup(prev => prev + 1)}
+                  >
+                    下一题
+                  </Button>
+                )
+              }
+              if (isLastGroup) {
+                // 末科末题 → 提交（≤30min 才可点，否则显示剩余时间）
+                if (totalTimeLeft <= 30 * 60) {
+                  return (
+                    <Button
+                      variant="contained" color="success" endIcon={<SendIcon />}
+                      onClick={() => setShowConfirm(true)} disabled={submitting}
+                    >
+                      {submitting ? '提交中...' : '提交测试'}
+                    </Button>
+                  )
+                }
+                const remaining = TOTAL_TIME_LIMIT - totalTimeLeft
+                return (
+                  <Button variant="outlined" disabled startIcon={<AccessTimeIcon />}>
+                    距交卷开放 {formatTime(remaining)}
+                  </Button>
+                )
+              }
+              // 非末科 → 下一科
+              return (
                 <Button
                   variant="contained" color="info" endIcon={<ArrowForwardIcon />}
                   onClick={() => {
@@ -707,14 +731,7 @@ export default function PracticePage() {
                   下一科 {subjectGroups[currentGroupIdx + 1]?.subject.name}
                 </Button>
               )
-            ) : (
-              <Button
-                variant="outlined" endIcon={<ArrowForwardIcon />}
-                onClick={() => setCurrentIdxInGroup(prev => prev + 1)}
-              >
-                下一题
-              </Button>
-            )}
+            })()}
           </Box>
         </Paper>
 
