@@ -462,18 +462,21 @@ export default function GuestHomePage() {
                         </Box>
                         {mathOn && (
                           <FormControl size="small" sx={{ minWidth: 140 }}>
+                            <InputLabel>数学类型</InputLabel>
                             <Select
+                              label="数学类型"
                               value={mathType}
                               onChange={e => setMathType(e.target.value as 'math_1' | 'math_2' | 'math_3')}
                             >
-                              {majorCategory === 'engineering' ? (
-                                <>
-                                  <MenuItem value="math_1">数学（一）</MenuItem>
-                                  <MenuItem value="math_2">数学（二）</MenuItem>
-                                </>
-                              ) : (
-                                <MenuItem value="math_3">数学（三）</MenuItem>
-                              )}
+                              <MenuItem value="math_1" disabled={majorCategory !== 'engineering'}>
+                                数学（一）{majorCategory !== 'engineering' && '(本专业不考)'}
+                              </MenuItem>
+                              <MenuItem value="math_2" disabled={majorCategory !== 'engineering'}>
+                                数学（二）{majorCategory !== 'engineering' && '(本专业不考)'}
+                              </MenuItem>
+                              <MenuItem value="math_3" disabled={majorCategory === 'engineering'}>
+                                数学（三）{majorCategory === 'engineering' && '(本专业不考)'}
+                              </MenuItem>
                             </Select>
                           </FormControl>
                         )}

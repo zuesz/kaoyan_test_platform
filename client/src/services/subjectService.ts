@@ -7,6 +7,7 @@ export interface Subject {
   category: string
   exam_type: string
   score: number
+  is_active?: boolean
 }
 
 export interface SubjectSelection {
