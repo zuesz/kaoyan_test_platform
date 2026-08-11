@@ -100,7 +100,7 @@ export default function AdminPage() {
       const [statsData, usersData, questionsData, subjectsData] = await Promise.all([
         getAdminStats(),
         getAdminUsers(),
-        getAdminQuestions(0, 100),
+        getAdminQuestions(0, 1000),
         getAdminSubjects(),
       ])
       setStats(statsData)

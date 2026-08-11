@@ -11,6 +11,19 @@
 - 🔄 **实时更新**：爬虫自动采集真题/模拟题，题库持续扩充
 - 📊 **数据可视化**：Recharts 图表展示学习进度和掌握情况
 
+## 开发与部署说明
+
+- **本地开发（默认）**：项目根目录的 `server/.env` 已将 `DATABASE_URL` 覆盖为 SQLite（`sqlite+aiosqlite:///...`），因此**无需 PostgreSQL / Redis / Celery 即可直接启动后端**。启动命令见下方「快速开始」。
+- **集成 / 生产环境**：`docker-compose.yml` 提供完整的 PostgreSQL 16 + Redis 7 + Celery Worker/Beat 编排（含 pgvector 向量搜索、OCR、爬虫定时任务所需中间件）。将 `DATABASE_URL` / `REDIS_URL` / `CELERY_BROKER_URL` 指向容器服务即可切换。
+- **部分高级特性为脚手架 / TODO**：拍照搜题的「语义匹配」当前为文本相似度兜底（`app/services/ocr_service.py` 中 `TODO`），爬虫入库与定时报告推送在 `tasks/crawler_tasks.py` 中留有 TODO。核心刷题 / 练习 / 模考 / 错题本 / 学习计划 / 后台管理均已可用。
+- **认证响应**：`POST /api/v1/auth/login` 与 `/register` 返回 `{ access_token, token_type, user }`（即 `access_token` 字段，非 `{data:{token}}`）。
+
+### 后台管理 API
+
+| 模块 | 接口 | 说明 |
+|------|------|------|
+| **管理** | `GET /api/v1/admin/questions` | 分页列出全部题目（参数 `skip/limit/subject_id/type`，返回 `{data, total}`），需 ADMIN 角色 |
+
 ## 技术栈
 
 ### 后端

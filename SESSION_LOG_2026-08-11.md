@@ -168,3 +168,22 @@ e03fd8c fix(GuestHomePage): 数学仅理工/经管显示+默认数学一/三; �
 - **中**：GET /admin/questions 分页 bug 根治
 - **中**：经管类/文科类专业课题库扩充（目前经管只396/199/431各10/8/9题偏少）
 - **低**：CS408 答案修正、知识点重名清理
+
+---
+
+## 2026-08-11 完善记录（WorkBuddy 自动执行）
+
+> 本轮聚焦修复已知 Bug 清单中的高/中优先级项，已验证。
+
+### 已修复
+1. **GuestHomePage 游客流程崩溃（关键）**：`s.category` 与后端返回的小写 `political/english/math/specialized` 比对时用了大写 `'POLITICAL'` 等 → 科目顺序/激活 id 全为空，无法开始测试。已全部改为小写，并过滤 `is_active=false` 的停用科目（避免选中“考研政治(旧)”等重复项）。`npx tsc --noEmit` 通过。
+2. **`GET /admin/questions` 缺失（405）**：AdminPage 调用该接口但后端只有 `POST`。已在 `server/app/api/v1/admin.py` 新增 `GET /admin/questions`（分页 `skip/limit/subject_id/type`，返回 `{data, total}`），并回填序列化字段。后端重启（QClaw python）后实测：`total=363`，正常返回。AdminPage 拉取上限 100→1000。
+3. **#8 日志误提交**：`git rm --cached` 六个进程日志（`vite_run/uvicorn_run/uvicorn_fe` 的 `.out/.err`），并在 `.gitignore` 增加 `*.out`/`*.err` 规则，已 `git check-ignore` 验证不再被追踪。
+
+### 文档
+- README 增加「开发与部署说明」：明确 dev 走 SQLite（server/.env 覆盖）、docker-compose 为 Postgres+Celery 集成环境、部分高级特性为 TODO、登录返回 `access_token`。
+
+### 待办（延续）
+- 经管/文科类专业课题库扩充（396/199/431 各 10/8/9 题偏少）。
+- CS408 个别答案/解析前后矛盾修正（如标记字段题）。
+- 知识点重名清理（旧科目归并遗留）。

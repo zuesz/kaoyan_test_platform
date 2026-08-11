@@ -180,6 +180,57 @@ async def create_subject(
 
 # ── Questions ─────────────────────────────────────────────────────────────────
 
+def _serialize_question(q: "Question") -> dict:
+    """Serialize a Question row for the admin list/detail views."""
+    return {
+        "id": q.id,
+        "subject_id": q.subject_id,
+        "knowledge_point_id": q.knowledge_point_id,
+        "type": q.type,
+        "difficulty": q.difficulty,
+        "content": q.content,
+        "options": q.options,
+        "answer": q.answer,
+        "analysis": q.analysis,
+        "source": q.source,
+        "year": q.year,
+        "is_active": q.is_active,
+        "created_at": q.created_at.isoformat() if q.created_at else None,
+    }
+
+
+@router.get("/questions")
+async def list_admin_questions(
+    skip: int = 0,
+    limit: int = 100,
+    subject_id: Optional[str] = None,
+    type: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """List all questions with pagination/filters (ADMIN only).
+
+    Returns {data: [...], total: N} so the frontend can render a paginated table.
+    """
+    require_admin(current_user)
+
+    query = select(Question)
+    count_query = select(func.count(Question.id))
+    if subject_id:
+        query = query.where(Question.subject_id == subject_id)
+        count_query = count_query.where(Question.subject_id == subject_id)
+    if type:
+        query = query.where(Question.type == type)
+        count_query = count_query.where(Question.type == type)
+
+    total = await db.scalar(count_query) or 0
+    result = await db.execute(
+        query.order_by(Question.created_at.desc()).offset(skip).limit(limit)
+    )
+    questions = result.scalars().all()
+    return {"data": [_serialize_question(q) for q in questions], "total": total}
+
+
 @router.post("/questions")
 async def create_question(
     body: QuestionAdminCreate,
