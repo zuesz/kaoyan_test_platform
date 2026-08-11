@@ -18,7 +18,7 @@ import {
   Login as LoginIcon,
   RemoveCircleOutline as ClearIcon,
 } from '@mui/icons-material'
-import { getSubjects, Subject } from '../services/subjectService'
+import { getSubjects, getQuestionCount, Subject } from '../services/subjectService'
 import { startTest, getSessionDetail } from '../services/testService'
 import { useAuthStore } from '../stores/authStore'
 
@@ -82,9 +82,9 @@ export default function GuestHomePage() {
   const [subjectMap, setSubjectMap] = useState<Record<string, Subject>>({})
   const [subjectCountMap, setSubjectCountMap] = useState<Record<string, number>>({})
 
-  // 加载科目列表
+  // 加载科目列表（仅在科目数据为空时拉取，避免 step 1↔2 往返重复请求）
   useEffect(() => {
-    if (step === 1 || step === 2) {
+    if ((step === 1 || step === 2) && subjects.length === 0 && !loadingSubjects) {
       setLoadingSubjects(true)
       getSubjects()
         .then(subs => {
@@ -95,17 +95,12 @@ export default function GuestHomePage() {
           return subs
         })
         .then(subs => {
-          // 预统计每个科目的题目数量（调用 API 获取）
+          // 轻量统计每个科目的题目数量（GET /questions/count，不创建 session）
           return Promise.all(
             (subs || []).map(async (s) => {
               try {
-                // 尝试发起一个题量探测
-                const session = await startTest({
-                  mode: 'PRACTICE',
-                  subject_ids: [s.id],
-                  question_count: 1,
-                })
-                return { id: s.id, count: session.total_questions || session.question_count || 0 }
+                const count = await getQuestionCount(s.id)
+                return { id: s.id, count }
               } catch {
                 return { id: s.id, count: 0 }
               }
@@ -322,6 +317,8 @@ export default function GuestHomePage() {
             {!loadingSubjects && (
               <>
                 {Object.entries(groupedSubjects).map(([cat, subs]) => {
+                  const visibleSubs = subs.filter(sub => (subjectCountMap[sub.id] ?? -1) !== 0)
+                  if (visibleSubs.length === 0) return null
                   const catLabel = SUBJECT_CATEGORY_LABELS[cat] || cat
                   return (
                     <Box key={cat} sx={{ mb: 3 }}>
@@ -329,7 +326,7 @@ export default function GuestHomePage() {
                         <Chip label={catLabel} size="small" color="primary" variant="outlined" />
                       </Divider>
                       <Grid container spacing={1.5}>
-                        {subs.map(sub => {
+                        {visibleSubs.map(sub => {
                           const count = subjectCountMap[sub.id] ?? '…'
                           const checked = selectedSubjectIds.includes(sub.id)
                           return (

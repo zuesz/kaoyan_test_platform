@@ -20,18 +20,30 @@ export interface SubjectSelection {
 }
 
 // 获取科目列表
+// 后端 GET /subjects 返回裸数组；兼容 {data: [...]} 包裹两种结构
 export async function getSubjects(params?: {
   category?: string
   exam_type?: string
 }): Promise<Subject[]> {
   const response = await api.get('/subjects', { params })
-  return response.data.data || []
+  const body = response.data
+  return Array.isArray(body) ? body : (body?.data ?? [])
+}
+
+// 获取题目数量（游客可访问，用于科目卡片“X 题可用”）
+export async function getQuestionCount(subjectId?: string): Promise<number> {
+  const response = await api.get('/questions/count', {
+    params: subjectId ? { subject_id: subjectId } : undefined,
+  })
+  return response.data?.count ?? 0
 }
 
 // 获取科目详情
+// 后端 GET /subjects/{id} 返回裸对象；兼容 {data: {...}} 包裹两种结构
 export async function getSubject(id: string): Promise<Subject> {
   const response = await api.get(`/subjects/${id}`)
-  return response.data.data
+  const body = response.data
+  return Array.isArray(body) ? body[0] : (body?.data ?? body)
 }
 
 // 获取用户科目选择

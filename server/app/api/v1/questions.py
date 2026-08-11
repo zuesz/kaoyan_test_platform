@@ -33,6 +33,19 @@ async def get_random_questions(
     return result.scalars().all()
 
 
+@router.get("/count")
+async def count_questions(
+    subject_id: Optional[str] = None,
+    db: AsyncSession = Depends(get_db)
+):
+    """Count questions, optionally filtered by subject. Public endpoint (guest-friendly)."""
+    query = select(func.count()).select_from(Question).where(Question.is_active == True)
+    if subject_id:
+        query = query.where(Question.subject_id == subject_id)
+    result = await db.execute(query)
+    return {"count": result.scalar() or 0}
+
+
 @router.get("/stats")
 async def get_question_stats(
     current_user: User = Depends(get_current_active_user),
