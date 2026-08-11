@@ -158,11 +158,14 @@ export default function GuestHomePage() {
     }
   }, [step])
 
-  // Step 1 初始化：专业确定时自动勾选推荐的公共课和专业课
+  // Step 初始化：专业确定时自动勾选推荐的公共课和专业课
   useEffect(() => {
-    if (step === 1 && majorCategory && subjects.length > 0) {
+    if ((step === 1 || step === 2) && majorCategory && subjects.length > 0) {
       setEnglishOn(true)
-      setMathOn(true)
+      // 数学仅工程类/经管类默认开启；文科/其他默认关闭
+      setMathOn(majorCategory === 'engineering' || majorCategory === 'business')
+      // 工程默认数学一，经管默认数学三
+      setMathType(majorCategory === 'business' ? 'math_3' : 'math_1')
       // 自动勾选专业课推荐
       const recs = (MAJOR_SPECIALIZED_LABELS[majorCategory] || []).map(l => {
         const found = Object.values(subjectMap).find(s => s.name === l.label)
@@ -170,7 +173,7 @@ export default function GuestHomePage() {
       }).filter(Boolean) as string[]
       setSelectedSpecialized(recs)
     }
-  }, [step, majorCategory])
+  }, [step, majorCategory, subjects.length])
 
   // 更新 subject_order（联动 majorCategory / english / math / specialized 变化）
   useEffect(() => {
@@ -433,44 +436,67 @@ export default function GuestHomePage() {
                     )}
                   </Paper>
 
-                  {/* 数学（下拉列表选择） */}
-                  <Paper sx={{ p: 2, mb: 2 }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: mathOn ? 2 : 0 }}>
+                  {/* 数学（仅工程/经管类可选；文科/其他不考数学） */}
+                  {majorCategory === 'engineering' || majorCategory === 'business' ? (
+                    <Paper sx={{ p: 2, mb: 2 }}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: mathOn ? 2 : 0 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                          <Box
+                            onClick={() => setMathOn(v => !v)}
+                            sx={{
+                              width: 20, height: 20, borderRadius: '4px',
+                              bgcolor: mathOn ? 'primary.main' : 'transparent',
+                              border: '2px solid',
+                              borderColor: mathOn ? 'primary.main' : 'grey.400',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                              cursor: 'pointer', transition: 'all 0.15s',
+                            }}
+                          >
+                            {mathOn && <CheckIcon sx={{ color: 'white', fontSize: 14 }} />}
+                          </Box>
+                          <Typography fontWeight="bold">数学</Typography>
+                          <Chip
+                            label={majorCategory === 'engineering' ? '数学一/二' : '数学三'}
+                            size="small" color="info" variant="outlined"
+                          />
+                        </Box>
+                        {mathOn && (
+                          <FormControl size="small" sx={{ minWidth: 140 }}>
+                            <Select
+                              value={mathType}
+                              onChange={e => setMathType(e.target.value as 'math_1' | 'math_2' | 'math_3')}
+                            >
+                              {majorCategory === 'engineering' ? (
+                                <>
+                                  <MenuItem value="math_1">数学（一）</MenuItem>
+                                  <MenuItem value="math_2">数学（二）</MenuItem>
+                                </>
+                              ) : (
+                                <MenuItem value="math_3">数学（三）</MenuItem>
+                              )}
+                            </Select>
+                          </FormControl>
+                        )}
+                      </Box>
+                      {mathOn && (
+                        <Typography variant="caption" color="text.secondary">
+                          {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'math')?.id || ''] || 0} 题可用
+                        </Typography>
+                      )}
+                    </Paper>
+                  ) : (
+                    <Paper sx={{ p: 2, mb: 2, bgcolor: '#fafafa' }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                        <Box
-                          onClick={() => setMathOn(v => !v)}
-                          sx={{
-                            width: 20, height: 20, borderRadius: '4px',
-                            bgcolor: mathOn ? 'primary.main' : 'transparent',
-                            border: '2px solid',
-                            borderColor: mathOn ? 'primary.main' : 'grey.400',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            cursor: 'pointer', transition: 'all 0.15s',
-                          }}
-                        >
-                          {mathOn && <CheckIcon sx={{ color: 'white', fontSize: 14 }} />}
+                        <Box sx={{ width: 20, height: 20, borderRadius: '4px', bgcolor: 'grey.300', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <CheckIcon sx={{ color: 'white', fontSize: 14 }} />
                         </Box>
                         <Typography fontWeight="bold">数学</Typography>
                       </Box>
-                      {mathOn && (
-                        <FormControl size="small" sx={{ minWidth: 140 }}>
-                          <Select
-                            value={mathType}
-                            onChange={e => setMathType(e.target.value as 'math_1' | 'math_2' | 'math_3')}
-                          >
-                            <MenuItem value="math_1">数学（一）</MenuItem>
-                            <MenuItem value="math_2">数学（二）</MenuItem>
-                            <MenuItem value="math_3">数学（三）</MenuItem>
-                          </Select>
-                        </FormControl>
-                      )}
-                    </Box>
-                    {mathOn && (
-                      <Typography variant="caption" color="text.secondary">
-                        {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'math')?.id || ''] || 0} 题可用
+                      <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
+                        {majorCategory === 'liberal' ? '文科类专业不考数学' : '该类专业不考数学'}
                       </Typography>
-                    )}
-                  </Paper>
+                    </Paper>
+                  )}
 
                   {/* 专业课（联动列表，根据 majorCategory 显示） */}
                   {specializedSubjects.length > 0 && (
