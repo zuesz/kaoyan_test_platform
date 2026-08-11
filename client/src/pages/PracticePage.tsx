@@ -277,7 +277,7 @@ export default function PracticePage() {
   useEffect(() => {
     if (Object.keys(setupSubjectMap).length === 0) return
     // 政治默认勾选（固定）
-    const polId = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'POLITICAL')?.id
+    const polId = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'political')?.id
     if (polId) setSetupSpecializedSelected(prev => prev.length === 0 ? [polId] : prev)
   }, [setupSubjectMap])
 
@@ -535,9 +535,9 @@ export default function PracticePage() {
     const COUNT_SUBJECTS = [3, 5, 10]
 
     // 公共课（固定显示）
-    const polSubject = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'POLITICAL')
-    const engSubject = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'ENGLISH')
-    const mathSubject = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'MATH')
+    const polSubject = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'political')
+    const engSubject = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'english')
+    const mathSubject = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'math')
 
     // 专业课（按专业类型联动）
     const SPEC_MAP: Record<string, { label: string; desc: string }[]> = {
