@@ -58,16 +58,16 @@ function buildSubjectOrder(
 ): string[] {
   const order: string[] = []
   // 政治固定
-  const pol = Object.values(subjectMap).find(s => s.category === 'political')
+  const pol = Object.values(subjectMap).find(s => s.category === 'POLITICAL')
   if (pol) order.push(pol.id)
   // 英语
   if (englishOn) {
-    const eng = Object.values(subjectMap).find(s => s.category === 'english')
+    const eng = Object.values(subjectMap).find(s => s.category === 'ENGLISH')
     if (eng) order.push(eng.id)
   }
   // 数学
   if (mathOn) {
-    const math = Object.values(subjectMap).find(s => s.category === 'math')
+    const math = Object.values(subjectMap).find(s => s.category === 'MATH')
     if (math) order.push(math.id)
   }
   // 专业课
@@ -209,16 +209,16 @@ export default function GuestHomePage() {
   const getActiveSubjectIds = (): string[] => {
     const ids: string[] = []
     // 政治始终参与（固定勾选）
-    const pol = Object.values(subjectMap).find(s => s.category === 'political')
+    const pol = Object.values(subjectMap).find(s => s.category === 'POLITICAL')
     if (pol) ids.push(pol.id)
     // 英语
     if (englishOn) {
-      const eng = Object.values(subjectMap).find(s => s.category === 'english')
+      const eng = Object.values(subjectMap).find(s => s.category === 'ENGLISH')
       if (eng) ids.push(eng.id)
     }
     // 数学
     if (mathOn) {
-      const math = Object.values(subjectMap).find(s => s.category === 'math')
+      const math = Object.values(subjectMap).find(s => s.category === 'MATH')
       if (math) ids.push(math.id)
     }
     // 专业课
@@ -393,7 +393,7 @@ export default function GuestHomePage() {
                         <Chip label="必考" size="small" color="primary" variant="outlined" />
                       </Box>
                       <Typography variant="body2" color="text.secondary">
-                        {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'political')?.id || ''] || 0} 题
+                        {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'POLITICAL')?.id || ''] || 0} 题
                       </Typography>
                     </Box>
                   </Paper>
@@ -431,7 +431,7 @@ export default function GuestHomePage() {
                     </Box>
                     {englishOn && (
                       <Typography variant="caption" color="text.secondary">
-                        {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'english')?.id || ''] || 0} 题可用
+                        {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'ENGLISH')?.id || ''] || 0} 题可用
                       </Typography>
                     )}
                   </Paper>
@@ -480,7 +480,7 @@ export default function GuestHomePage() {
                       </Box>
                       {mathOn && (
                         <Typography variant="caption" color="text.secondary">
-                          {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'math')?.id || ''] || 0} 题可用
+                          {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'MATH')?.id || ''] || 0} 题可用
                         </Typography>
                       )}
                     </Paper>
@@ -571,17 +571,17 @@ export default function GuestHomePage() {
                             sx={{
                               display: 'flex', gap: 1, alignItems: 'center',
                               p: 1, borderRadius: 1,
-                              bgcolor: sub.category === 'political' ? 'primary.50'
-                                : sub.category === 'specialized' ? 'secondary.50'
+                              bgcolor: sub.category === 'POLITICAL' ? 'primary.50'
+                                : sub.category === 'SPECIALIZED' ? 'secondary.50'
                                 : 'grey.100',
                               borderLeft: '3px solid',
-                              borderLeftColor: sub.category === 'political' ? 'primary.main'
-                                : sub.category === 'specialized' ? 'secondary.main'
+                              borderLeftColor: sub.category === 'POLITICAL' ? 'primary.main'
+                                : sub.category === 'SPECIALIZED' ? 'secondary.main'
                                 : 'grey.400',
                             }}
                           >
                             <Chip label={idx + 1} size="small" sx={{ minWidth: 24, fontSize: '0.75rem' }}
-                              color={sub.category === 'political' ? 'primary' : sub.category === 'specialized' ? 'secondary' : 'default'} />
+                              color={sub.category === 'POLITICAL' ? 'primary' : sub.category === 'SPECIALIZED' ? 'secondary' : 'default'} />
                             <Box sx={{ flex: 1 }}>
                               <Typography variant="body2" fontWeight="bold" sx={{ fontSize: '0.85rem' }}>
                                 {sub.name}
@@ -608,11 +608,11 @@ export default function GuestHomePage() {
                         {orderedSubjects.filter(s => s.category !== 'specialized').reduce((sum, s) => sum + (subjectCountMap[s.id] || 0), 0)} 题
                       </Typography>
                     </Box>
-                    {orderedSubjects.some(s => s.category === 'specialized') && (
+                    {orderedSubjects.some(s => s.category === 'SPECIALIZED') && (
                       <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                         <Typography variant="caption" color="text.secondary">专业课</Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {orderedSubjects.filter(s => s.category === 'specialized').reduce((sum, s) => sum + (subjectCountMap[s.id] || 0), 0)} 题
+                          {orderedSubjects.filter(s => s.category === 'SPECIALIZED').reduce((sum, s) => sum + (subjectCountMap[s.id] || 0), 0)} 题
                         </Typography>
                       </Box>
                     )}
