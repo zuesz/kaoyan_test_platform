@@ -1,16 +1,16 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import {
   Container, Box, Typography, Paper, Card, CardContent,
   Button, Radio, RadioGroup, FormControlLabel, FormControl, FormLabel,
   Checkbox, FormGroup, LinearProgress, Chip, Grid, Alert,
   TextField, Divider, Dialog, DialogTitle, DialogContent, DialogActions,
-  IconButton, AppBar, Toolbar, Select, MenuItem, InputLabel, CircularProgress,
+  AppBar, Toolbar, CircularProgress, Select, MenuItem,
 } from '@mui/material'
-import CloseIcon from '@mui/icons-material/Close'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward'
 import SendIcon from '@mui/icons-material/Send'
+import AccessTimeIcon from '@mui/icons-material/AccessTime'
 import {
   startTest, getCurrentSession, getSessionDetail,
   submitAnswer, submitTest,
@@ -26,6 +26,7 @@ interface Question {
   stem: string
   options?: { key: string; text: string }[]
   difficulty: string
+  subject_id?: string
 }
 
 interface TestSession {
@@ -35,11 +36,13 @@ interface TestSession {
   mode: string
 }
 
+const SUBJECT_TIME_LIMIT = 2 * 60 * 60
+const TOTAL_TIME_LIMIT  = 30 * 60
+
 const DIFFICULTY_COLORS: Record<string, 'success' | 'warning' | 'error'> = {
   easy: 'success', medium: 'warning', hard: 'error',
 }
 
-// 后端题目 dict -> 页面 Question；options 兼容 {A:text} 字典与 [{key,text}] 数组
 export function mapQuestion(q: any): Question {
   return {
     id: String(q.id),
@@ -47,7 +50,48 @@ export function mapQuestion(q: any): Question {
     stem: q.content || '',
     options: optionsToArray(q.options),
     difficulty: q.difficulty || 'medium',
+    subject_id: q.subject_id,
   }
+}
+
+function formatTime(seconds: number) {
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = seconds % 60
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+interface SubjectGroup {
+  subjectId: string
+  subject: Subject
+  questions: Question[]
+}
+
+function buildSubjectGroups(
+  questions: Question[],
+  subjectOrder: string[],
+  subjectMap: Record<string, Subject>,
+): SubjectGroup[] {
+  const groups: SubjectGroup[] = []
+  const seen = new Set<string>()
+  for (const sid of subjectOrder) {
+    if (seen.has(sid)) continue
+    const subject = subjectMap[sid]
+    if (!subject) continue
+    const qs = questions.filter(q => q.subject_id === sid)
+    if (qs.length === 0) continue
+    groups.push({ subjectId: sid, subject, questions: qs })
+    seen.add(sid)
+  }
+  for (const q of questions) {
+    if (seen.has(q.subject_id || '')) continue
+    seen.add(q.subject_id || '')
+    const subject = subjectMap[q.subject_id || '']
+    if (!subject) continue
+    groups.push({ subjectId: q.subject_id!, subject, questions: [q] })
+  }
+  return groups
 }
 
 export default function PracticePage() {
@@ -56,20 +100,13 @@ export default function PracticePage() {
   const location = useLocation()
   const stateMode = (location.state as any)?.mode as 'PRACTICE' | 'MOCK_EXAM' | 'CHAPTER_TEST' | undefined
 
-  // 测试状态
   const [session, setSession] = useState<TestSession | null>(null)
   const [questions, setQuestions] = useState<Question[]>([])
-  const [currentIndex, setCurrentIndex] = useState(0)
-  const [answers, setAnswers] = useState<Record<string, any>>({})
-  const [savedAnswers, setSavedAnswers] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [showConfirm, setShowConfirm] = useState(false)
-  const [elapsedTime, setElapsedTime] = useState(0)
-
-  // 练习前配置状态
   const [setupPhase, setSetupPhase] = useState(true)
   const [setupLoading, setSetupLoading] = useState(false)
   const [setupError, setSetupError] = useState<string | null>(null)
@@ -78,31 +115,132 @@ export default function PracticePage() {
   const [practiceSubject, setPracticeSubject] = useState<string>('')
   const [practiceCount, setPracticeCount] = useState(10)
 
-  // ── 加载/恢复测试 ───────────────────────────────
+  const [answers, setAnswers] = useState<Record<string, any>>({})
+  const [savedAnswers, setSavedAnswers] = useState<Record<string, boolean>>({})
+
+  const [subjectGroups, setSubjectGroups] = useState<SubjectGroup[]>([])
+  const [subjectMap, setSubjectMap] = useState<Record<string, Subject>>({})
+  const [subjectOrder, setSubjectOrder] = useState<string[]>([])
+  const [currentGroupIdx, setCurrentGroupIdx] = useState(0)
+  const [currentIdxInGroup, setCurrentIdxInGroup] = useState(0)
+
+  const [totalTimeLeft, setTotalTimeLeft] = useState(TOTAL_TIME_LIMIT)
+  const [subjectTimeLeft, setSubjectTimeLeft] = useState(SUBJECT_TIME_LIMIT)
+  const [forcedSubmit, setForcedSubmit] = useState(false)
+
+  const totalTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const subjectTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  const clearTimers = () => {
+    if (totalTimerRef.current) { clearInterval(totalTimerRef.current); totalTimerRef.current = null }
+    if (subjectTimerRef.current) { clearInterval(subjectTimerRef.current); subjectTimerRef.current = null }
+  }
+
+  const startTotalTimer = () => {
+    clearTimers()
+    totalTimerRef.current = setInterval(() => {
+      setTotalTimeLeft(prev => {
+        if (prev <= 1) {
+          clearTimers()
+          setForcedSubmit(true)
+          void handleSubmit()
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+  }
+
+  const startSubjectTimer = () => {
+    setSubjectTimeLeft(SUBJECT_TIME_LIMIT)
+    if (subjectTimerRef.current) { clearInterval(subjectTimerRef.current); subjectTimerRef.current = null }
+    subjectTimerRef.current = setInterval(() => {
+      setSubjectTimeLeft(prev => {
+        if (prev <= 1) {
+          clearInterval(subjectTimerRef.current!)
+          subjectTimerRef.current = null
+          if (currentGroupIdx < subjectGroups.length - 1) {
+            setCurrentGroupIdx(prev => prev + 1)
+            setCurrentIdxInGroup(0)
+          } else {
+            void handleSubmit()
+          }
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+  }
+
+  const initTestData = (detail: any, sessionObj: any, sMap: Record<string, Subject>) => {
+    const sOrder: string[] =
+      sessionObj?.subject_order || sessionObj?.subject_ids ||
+      detail.session?.subject_order || detail.session?.subject_ids || []
+    const qs = (detail.questions as any[]).map(mapQuestion)
+    const groups = buildSubjectGroups(qs, sOrder, sMap)
+    setSubjectMap(sMap)
+    setSubjectOrder(sOrder)
+    setSubjectGroups(groups)
+    setQuestions(qs)
+    setSession({
+      id: sessionObj.id || detail.session?.id,
+      question_count: sessionObj?.question_count ?? sessionObj?.total_questions ?? qs.length,
+      started_at: sessionObj?.started_at ?? detail.session?.started_at ?? new Date().toISOString(),
+      mode: sessionObj?.mode ?? 'PRACTICE',
+    })
+    const saved: Record<string, any> = {}
+    const savedSet: Record<string, boolean> = {}
+    ;(detail.answers as any[]).forEach((a: any) => {
+      if (a.user_answer != null && String(a.user_answer).trim() !== '') {
+        const raw = String(a.user_answer)
+        const q = qs.find((x: any) => String(x.id) === String(a.question_id))
+        const isMulti = !!(q && normalizeQuestionType(q.type).includes('MULTIPLE'))
+        saved[a.question_id] = isMulti
+          ? raw.split(',').map((s: string) => s.trim()).filter(Boolean)
+          : raw
+        savedSet[a.question_id] = true
+      }
+    })
+    setAnswers(saved)
+    setSavedAnswers(savedSet)
+    setCurrentGroupIdx(0)
+    setCurrentIdxInGroup(0)
+    setTotalTimeLeft(TOTAL_TIME_LIMIT)
+    setSubjectTimeLeft(SUBJECT_TIME_LIMIT)
+    startTotalTimer()
+    startSubjectTimer()
+  }
+
   useEffect(() => {
     const loadTest = async () => {
       setLoading(true)
       setLoadError(null)
       try {
-        // ─ 0) 最高优先：GuestHomePage navigate state（多科目会话）─────────────
         const navState = location.state as any
         if (navState?.questions?.length) {
-          setSetupPhase(false)
+          const subs: any[] = navState.subjects || []
+          const sMap: Record<string, Subject> = {}
+          for (const s of subs) sMap[s.id] = s
+          const sOrder: string[] = navState.subject_order || navState.subject_ids || []
+          const qs = (navState.questions as any[]).map(mapQuestion)
+          const groups = buildSubjectGroups(qs, sOrder, sMap)
+          setSubjectMap(sMap)
+          setSubjectOrder(sOrder)
+          setSubjectGroups(groups)
+          setQuestions(qs)
           setSession({
             id: navState.sessionId,
-            question_count: navState.session?.question_count ?? navState.questions?.length ?? 10,
+            question_count: navState.session?.question_count ?? qs.length,
             started_at: navState.session?.started_at ?? new Date().toISOString(),
             mode: navState.mode ?? 'PRACTICE',
           })
-          setQuestions((navState.questions as any[]).map(mapQuestion))
-          // 恢复已作答
           const saved: Record<string, any> = {}
           const savedSet: Record<string, boolean> = {}
           ;(navState.answers as any[] || []).forEach((a: any) => {
             if (a.user_answer != null && String(a.user_answer).trim() !== '') {
               const raw = String(a.user_answer)
-              const q = (navState.questions as any[]).find((x: any) => String(x.id) === String(a.question_id))
-              const isMulti = q && normalizeQuestionType(q.type).includes('MULTIPLE')
+              const q = qs.find((x: any) => String(x.id) === String(a.question_id))
+              const isMulti = !!(q && normalizeQuestionType(q.type).includes('MULTIPLE'))
               saved[a.question_id] = isMulti
                 ? raw.split(',').map((s: string) => s.trim()).filter(Boolean)
                 : raw
@@ -111,54 +249,32 @@ export default function PracticePage() {
           })
           setAnswers(saved)
           setSavedAnswers(savedSet)
-          if (navState.session?.started_at) {
-            setElapsedTime(Math.max(0, Math.floor((Date.now() - new Date(navState.session.started_at).getTime()) / 1000)))
-          }
-          setLoading(false)
-          return
-        }
-
-        // ─ 1) 其次：恢复进行中的会话（getCurrentSession）───────────────────────
-        let apiSession: ApiTestSession | null = await getCurrentSession()
-        if (apiSession) {
+          setCurrentGroupIdx(0)
+          setCurrentIdxInGroup(0)
+          setTotalTimeLeft(TOTAL_TIME_LIMIT)
+          setSubjectTimeLeft(SUBJECT_TIME_LIMIT)
+          startTotalTimer()
+          startSubjectTimer()
           setSetupPhase(false)
-          const detail = await getSessionDetail(apiSession.id)
-          setSession({
-            id: apiSession.id,
-            question_count: apiSession.question_count ?? apiSession.total_questions ?? detail.questions.length,
-            started_at: apiSession.started_at,
-            mode: apiSession.mode,
-          })
-          setQuestions(detail.questions.map(mapQuestion))
-          const saved: Record<string, any> = {}
-          const savedSet: Record<string, boolean> = {}
-          detail.answers.forEach((a: any) => {
-            if (a.user_answer != null && String(a.user_answer).trim() !== '') {
-              const raw = String(a.user_answer)
-              const q = detail.questions.find((x: any) => String(x.id) === String(a.question_id))
-              const isMulti = q && normalizeQuestionType(q.type).includes('MULTIPLE')
-              saved[a.question_id] = isMulti
-                ? raw.split(',').map((s: string) => s.trim()).filter(Boolean)
-                : raw
-              savedSet[a.question_id] = true
-            }
-          })
-          setAnswers(saved)
-          setSavedAnswers(savedSet)
-          if (apiSession.started_at) {
-            setElapsedTime(Math.max(0, Math.floor((Date.now() - new Date(apiSession.started_at).getTime()) / 1000)))
-          }
           setLoading(false)
           return
         }
 
-        // ─ 2) 最后：无会话 → 停在选科目配置页 ─────────────────────────────────
+        const apiSession = await getCurrentSession()
+        if (apiSession) {
+          const detail = await getSessionDetail(apiSession.id)
+          const sMap: Record<string, Subject> = {}
+          for (const s of ((detail.subjects as unknown) as any[] || [])) sMap[s.id] = s
+          initTestData(detail, apiSession, sMap)
+          setSetupPhase(false)
+          setLoading(false)
+          return
+        }
+
         setSetupPhase(true)
         const subs = await getSubjects()
         setAvailableSubjects(subs || [])
         if (subjectId) setPracticeSubject(subjectId)
-
-        // URL 带 state.mode → 自动开始（如 Dashboard 模拟考试按钮）
         if (stateMode) {
           setPracticeMode(stateMode)
           const newSession = await startTest({
@@ -168,17 +284,10 @@ export default function PracticePage() {
             shuffle: true,
           })
           const detail = await getSessionDetail(newSession.id)
+          const sMap: Record<string, Subject> = {}
+          for (const s of ((detail.subjects as unknown) as any[] || [])) sMap[s.id] = s
+          initTestData(detail, newSession, sMap)
           setSetupPhase(false)
-          setSession({
-            id: newSession.id,
-            question_count: newSession.question_count ?? newSession.total_questions ?? detail.questions.length,
-            started_at: newSession.started_at,
-            mode: newSession.mode,
-          })
-          setQuestions(detail.questions.map(mapQuestion))
-          setAnswers({})
-          setSavedAnswers({})
-          setElapsedTime(0)
         }
       } catch (e: any) {
         setLoadError(e?.response?.data?.detail || e?.message || String(e))
@@ -187,9 +296,31 @@ export default function PracticePage() {
       }
     }
     loadTest()
+    return () => clearTimers()
   }, [subjectId])
 
-  // ── 保存单题答案到后端 ──────────────────────────
+  const handleStartPractice = async () => {
+    setSetupLoading(true)
+    setSetupError(null)
+    try {
+      const started = await startTest({
+        mode: practiceMode,
+        subject_id: practiceSubject || undefined,
+        question_count: practiceCount,
+        shuffle: true,
+      })
+      const detail = await getSessionDetail(started.id)
+      const sMap: Record<string, Subject> = {}
+      for (const s of ((detail.subjects as unknown) as any[] || [])) sMap[s.id] = s
+      initTestData(detail, started, sMap)
+      setSetupPhase(false)
+    } catch (e: any) {
+      setSetupError(e?.response?.data?.detail || e?.message || String(e))
+    } finally {
+      setSetupLoading(false)
+    }
+  }
+
   const saveAnswer = async (questionId: string, value: string) => {
     if (!session) return
     setSavedAnswers(prev => ({ ...prev, [questionId]: false }))
@@ -203,7 +334,7 @@ export default function PracticePage() {
 
   const handleSelectAnswer = (questionId: string, value: string) => {
     setAnswers(prev => ({ ...prev, [questionId]: value }))
-    saveAnswer(questionId, value)
+    void saveAnswer(questionId, value)
   }
 
   const handleMultiSelect = (questionId: string, optionKey: string) => {
@@ -212,26 +343,12 @@ export default function PracticePage() {
       ? current.filter(k => k !== optionKey)
       : [...current, optionKey]
     setAnswers(prev => ({ ...prev, [questionId]: newValue }))
-    saveAnswer(questionId, newValue.join(','))
+    void saveAnswer(questionId, newValue.join(','))
   }
 
-  // ── 计时器 ──────────────────────────────────────
-  useEffect(() => {
-    if (!session) return
-    const timer = setInterval(() => setElapsedTime(prev => prev + 1), 1000)
-    return () => clearInterval(timer)
-  }, [session])
-
-  const formatTime = (seconds: number) =>
-    `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
-
-  const goToQuestion = (index: number) => {
-    if (index >= 0 && index < questions.length) setCurrentIndex(index)
-  }
-
-  // ── 提交测试 ────────────────────────────────────
   const handleSubmit = async () => {
-    if (!session) return
+    if (!session || submitting) return
+    clearTimers()
     setSubmitting(true)
     setShowConfirm(false)
     setSubmitError(null)
@@ -248,48 +365,33 @@ export default function PracticePage() {
     } catch (e: any) {
       setSubmitError(e?.response?.data?.detail || e?.message || String(e))
       setSubmitting(false)
+      startTotalTimer()
     }
   }
 
-  const currentQuestion = questions[currentIndex]
+  const goToGroupQuestion = (groupIdx: number, questionIdx: number) => {
+    setCurrentGroupIdx(groupIdx)
+    setCurrentIdxInGroup(questionIdx)
+  }
+
+  const currentGroup = subjectGroups[currentGroupIdx]
+  const currentQuestion = currentGroup?.questions[currentIdxInGroup]
   const qType = currentQuestion ? normalizeQuestionType(currentQuestion.type) : ''
+
+  const currentGroupAnswered = currentGroup
+    ? currentGroup.questions.filter(q => answers[q.id] != null && String(answers[q.id]).trim() !== '').length
+    : 0
+  const currentGroupProgress = currentGroup && currentGroup.questions.length > 0
+    ? (currentGroupAnswered / currentGroup.questions.length) * 100
+    : 0
+
   const answeredCount = Object.keys(answers).length
-  const progress = questions.length > 0 ? (answeredCount / questions.length) * 100 : 0
+  const totalQuestions = questions.length
+  const totalProgress = totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0
 
-  // ── 开始练习（setupPhase 手动开始） ──────────────
-  const handleStartPractice = async () => {
-    setSetupLoading(true)
-    setSetupError(null)
-    try {
-      const started = await startTest({
-        mode: practiceMode,
-        subject_id: practiceSubject || undefined,
-        question_count: practiceCount,
-        shuffle: true,
-      })
-      const detail = await getSessionDetail(started.id)
-      setSetupPhase(false)
-      setSession({
-        id: started.id,
-        question_count: started.question_count ?? started.total_questions ?? detail.questions.length,
-        started_at: started.started_at,
-        mode: started.mode,
-      })
-      setQuestions(detail.questions.map(mapQuestion))
-      setAnswers({})
-      setSavedAnswers({})
-      setCurrentIndex(0)
-      setElapsedTime(0)
-    } catch (e: any) {
-      setSetupError(e?.response?.data?.detail || e?.message || String(e))
-    } finally {
-      setSetupLoading(false)
-    }
-  }
+  const isLastInGroup = currentGroup ? currentIdxInGroup === currentGroup.questions.length - 1 : false
+  const isLastGroup = currentGroupIdx === subjectGroups.length - 1
 
-  // ════════════════════════════════════════════════════════
-  //  练习前：选科目/模式配置界面（setupPhase）
-  // ════════════════════════════════════════════════════════
   if (setupPhase) {
     const MODE_OPTIONS = [
       { value: 'PRACTICE',     label: '专项练习', desc: '针对薄弱知识点强化训练' },
@@ -337,10 +439,12 @@ export default function PracticePage() {
               <Box sx={{ textAlign: 'center', py: 2 }}><CircularProgress size={24} /></Box>
             ) : (
               <FormControl fullWidth size="small">
-                <InputLabel>选择科目</InputLabel>
-                <Select value={practiceSubject} label="选择科目" onChange={e => setPracticeSubject(e.target.value)}>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>选择科目</Typography>
+                <Select value={practiceSubject} onChange={e => setPracticeSubject(e.target.value)}>
                   <MenuItem value="">全部科目</MenuItem>
-                  {availableSubjects.map(s => <MenuItem key={s.id} value={s.id}>{s.name}（{s.code}）</MenuItem>)}
+                  {availableSubjects.map(s => (
+                    <MenuItem key={s.id} value={s.id}>{s.name}（{s.code}）</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
             )}
@@ -360,7 +464,8 @@ export default function PracticePage() {
           </Paper>
           <Box sx={{ textAlign: 'center' }}>
             <Button variant="contained" size="large" onClick={handleStartPractice}
-              disabled={setupLoading} startIcon={setupLoading ? <CircularProgress size={18} color="inherit" /> : null}
+              disabled={setupLoading}
+              startIcon={setupLoading ? <CircularProgress size={18} color="inherit" /> : null}
               sx={{ minWidth: 200 }}>
               {setupLoading ? '加载中...' : '开始练习'}
             </Button>
@@ -391,194 +496,314 @@ export default function PracticePage() {
     )
   }
 
-  if (!currentQuestion) {
+  if (!currentQuestion || !currentGroup) {
     return (
       <Container maxWidth="md" sx={{ py: 4 }}>
-        <Alert severity="warning">没有可用的题目，请先在科目页导入题目。</Alert>
-        <Button variant="contained" sx={{ mt: 2 }} onClick={() => navigate('/subjects')}>前往科目管理</Button>
+        <Alert severity="warning">没有可用的题目。</Alert>
+        <Button variant="contained" sx={{ mt: 2 }} onClick={() => navigate('/')}>返回首页</Button>
       </Container>
     )
   }
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: '#f5f5f5' }}>
-      {/* 顶部导航 */}
+      {/* AppBar */}
       <AppBar position="static" color="primary">
-        <Toolbar>
-          <Typography variant="h6" sx={{ flexGrow: 1 }}>
-            {session ? (TEST_MODE_LABELS[session.mode as keyof typeof TEST_MODE_LABELS] || '练习模式') : '练习模式'}
-          </Typography>
-          <Chip label={formatTime(elapsedTime)} sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white' }} />
+        <Toolbar sx={{ flexWrap: 'wrap', gap: 1 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="h6" sx={{ fontSize: '0.95rem' }}>
+              {currentGroup.subject.name}
+            </Typography>
+            <Typography variant="caption" sx={{ opacity: 0.7, fontSize: '0.7rem' }}>
+              第 {currentGroupIdx + 1} / {subjectGroups.length} 科
+              {' · '}第 {currentIdxInGroup + 1} 题（共 {currentGroup.questions.length} 题）
+            </Typography>
+          </Box>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexShrink: 0 }}>
+            <Chip
+              icon={<AccessTimeIcon sx={{ fontSize: '15px !important' }} />}
+              label={`本门 ${formatTime(subjectTimeLeft)}`}
+              sx={{
+                bgcolor: subjectTimeLeft < 300 ? 'error.dark' : 'rgba(255,255,255,0.2)',
+                color: 'white', fontWeight: 'bold', fontSize: '0.78rem',
+              }}
+            />
+            <Chip
+              icon={<AccessTimeIcon sx={{ fontSize: '15px !important' }} />}
+              label={`总 ${formatTime(totalTimeLeft)}`}
+              sx={{
+                bgcolor: totalTimeLeft < 300 ? 'error.dark' : 'rgba(255,255,255,0.15)',
+                color: 'white', fontWeight: 'bold', fontSize: '0.78rem',
+              }}
+            />
+          </Box>
         </Toolbar>
+        <Box sx={{ px: 2, pb: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.8)', width: 64, fontSize: '0.7rem', flexShrink: 0 }}>
+              {currentGroup.subject.name}
+            </Typography>
+            <LinearProgress
+              variant="determinate" value={currentGroupProgress}
+              sx={{ flex: 1, height: 4, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.2)', '& .MuiLinearProgress-bar': { bgcolor: '#fff' } }}
+            />
+            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.8)', width: 36, textAlign: 'right', fontSize: '0.7rem' }}>
+              {currentGroupAnswered}/{currentGroup.questions.length}
+            </Typography>
+          </Box>
+          <LinearProgress
+            variant="determinate" value={totalProgress}
+            sx={{ height: 3, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.12)', '& .MuiLinearProgress-bar': { bgcolor: '#80deea' } }}
+          />
+        </Box>
       </AppBar>
 
-      <Container maxWidth="lg" sx={{ py: 3 }}>
-        <Grid container spacing={3}>
-          {/* ── 左侧题目区 ── */}
-          <Grid item xs={12} md={8}>
-            <Paper sx={{ p: 3 }}>
-              {/* 题目头部 */}
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Typography variant="h6">第 {currentIndex + 1} 题 / 共 {questions.length} 题</Typography>
-                  <Chip label={getQuestionTypeLabel(currentQuestion.type)} size="small" variant="outlined" />
-                </Box>
-                <Chip
-                  label={getDifficultyLabel(currentQuestion.difficulty)}
-                  size="small"
-                  color={DIFFICULTY_COLORS[currentQuestion.difficulty as keyof typeof DIFFICULTY_COLORS] as any}
-                />
-              </Box>
+      <Container maxWidth="md" sx={{ py: 3 }}>
+        <Paper sx={{ p: 3 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Chip
+                label={currentGroup.subject.name}
+                size="small"
+                sx={{ fontWeight: 'bold', bgcolor: 'primary.light', color: 'primary.dark', fontSize: '0.8rem' }}
+              />
+              <Chip label={getQuestionTypeLabel(currentQuestion.type)} size="small" variant="outlined" />
+            </Box>
+            <Chip
+              label={getDifficultyLabel(currentQuestion.difficulty)}
+              size="small"
+              color={DIFFICULTY_COLORS[currentQuestion.difficulty as keyof typeof DIFFICULTY_COLORS] as any}
+            />
+          </Box>
 
-              <LinearProgress variant="determinate" value={progress} sx={{ mb: 3 }} />
+          <Divider sx={{ mb: 3 }} />
 
-              {/* 题目内容 */}
-              <Typography variant="body1" sx={{ mb: 3, fontSize: '1.1rem', lineHeight: 1.8 }}>
-                {currentQuestion.stem}
-              </Typography>
+          <Typography variant="body1" sx={{ mb: 3, fontSize: '1.05rem', lineHeight: 1.9, fontWeight: '500' }}>
+            {currentQuestion.stem}
+          </Typography>
 
-              {/* 选项区 */}
-              <FormControl component="fieldset" fullWidth>
-                {qType === 'SINGLE_CHOICE' && (
-                  <RadioGroup
-                    value={answers[currentQuestion.id] || ''}
-                    onChange={e => handleSelectAnswer(currentQuestion.id, e.target.value)}
-                  >
-                    {currentQuestion.options?.map(opt => (
-                      <Paper
-                        key={opt.key}
-                        sx={{
-                          p: 2, mb: 1, cursor: 'pointer',
-                          border: '1px solid',
-                          borderColor: answers[currentQuestion.id] === opt.key ? 'primary.main' : 'divider',
-                          bgcolor: answers[currentQuestion.id] === opt.key ? 'action.selected' : 'transparent',
-                          '&:hover': { bgcolor: 'action.hover' },
-                        }}
-                        onClick={() => handleSelectAnswer(currentQuestion.id, opt.key)}
-                      >
-                        <FormControlLabel value={opt.key} control={<Radio />} label={`${opt.key}. ${opt.text}`} sx={{ m: 0, width: '100%' }} />
-                      </Paper>
-                    ))}
-                  </RadioGroup>
-                )}
-
-                {qType === 'MULTI_CHOICE' && (
-                  <FormGroup>
-                    <FormLabel sx={{ mb: 1 }}>（多选）</FormLabel>
-                    {currentQuestion.options?.map(opt => (
-                      <Paper
-                        key={opt.key}
-                        sx={{
-                          p: 2, mb: 1, cursor: 'pointer',
-                          border: '1px solid',
-                          borderColor: (answers[currentQuestion.id] || []).includes(opt.key) ? 'primary.main' : 'divider',
-                          bgcolor: (answers[currentQuestion.id] || []).includes(opt.key) ? 'action.selected' : 'transparent',
-                        }}
-                        onClick={() => handleMultiSelect(currentQuestion.id, opt.key)}
-                      >
-                        <FormControlLabel
-                          control={<Checkbox checked={(answers[currentQuestion.id] || []).includes(opt.key)} />}
-                          label={`${opt.key}. ${opt.text}`}
-                        />
-                      </Paper>
-                    ))}
-                  </FormGroup>
-                )}
-
-                {qType === 'TRUE_FALSE' && (
-                  <RadioGroup
-                    value={answers[currentQuestion.id] || ''}
-                    onChange={e => handleSelectAnswer(currentQuestion.id, e.target.value)}
-                  >
-                    <Paper sx={{ p: 2, mb: 1, cursor: 'pointer', borderColor: answers[currentQuestion.id] === 'true' ? 'primary.main' : 'divider' }}>
-                      <FormControlLabel value="true" control={<Radio />} label="正确" />
-                    </Paper>
-                    <Paper sx={{ p: 2, cursor: 'pointer', borderColor: answers[currentQuestion.id] === 'false' ? 'primary.main' : 'divider' }}>
-                      <FormControlLabel value="false" control={<Radio />} label="错误" />
-                    </Paper>
-                  </RadioGroup>
-                )}
-
-                {qType === 'FILL_BLANK' && (
-                  <TextField
-                    fullWidth placeholder="请输入答案"
-                    value={answers[currentQuestion.id] || ''}
-                    onChange={e => setAnswers(prev => ({ ...prev, [currentQuestion.id]: e.target.value }))}
-                    onBlur={e => {
-                      const v = e.target.value.trim()
-                      if (v) handleSelectAnswer(currentQuestion.id, v)
+          <FormControl component="fieldset" fullWidth>
+            {qType === 'SINGLE_CHOICE' && (
+              <RadioGroup
+                value={answers[currentQuestion.id] || ''}
+                onChange={e => handleSelectAnswer(currentQuestion.id, e.target.value)}
+              >
+                {currentQuestion.options?.map(opt => (
+                  <Paper
+                    key={opt.key}
+                    sx={{
+                      p: 2, mb: 1, cursor: 'pointer',
+                      border: '1px solid',
+                      borderColor: answers[currentQuestion.id] === opt.key ? 'primary.main' : 'divider',
+                      bgcolor: answers[currentQuestion.id] === opt.key ? 'action.selected' : 'transparent',
+                      '&:hover': { bgcolor: 'action.hover' },
                     }}
-                    sx={{ mt: 2 }}
-                  />
-                )}
-              </FormControl>
-
-              {/* 导航按钮 */}
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 4 }}>
-                <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => goToQuestion(currentIndex - 1)} disabled={currentIndex === 0}>
-                  上一题
-                </Button>
-                <Button variant="outlined" endIcon={<ArrowForwardIcon />} onClick={() => goToQuestion(currentIndex + 1)} disabled={currentIndex === questions.length - 1}>
-                  下一题
-                </Button>
-              </Box>
-            </Paper>
-          </Grid>
-
-          {/* ── 右侧答题卡 ── */}
-          <Grid item xs={12} md={4}>
-            <Paper sx={{ p: 3, position: 'sticky', top: 20 }}>
-              <Typography variant="h6" gutterBottom>答题卡</Typography>
-              <Alert severity="info" sx={{ mb: 2 }}>已答 {answeredCount} / {questions.length} 题</Alert>
-
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}>
-                {questions.map((q, idx) => (
-                  <Chip
-                    key={q.id} label={idx + 1} clickable
-                    color={answers[q.id] ? 'primary' : 'default'}
-                    variant={currentIndex === idx ? 'filled' : 'outlined'}
-                    onClick={() => goToQuestion(idx)}
-                    sx={{ minWidth: 40 }}
-                  />
+                    onClick={() => handleSelectAnswer(currentQuestion.id, opt.key)}
+                  >
+                    <FormControlLabel
+                      value={opt.key} control={<Radio />}
+                      label={<Typography>{opt.key}. {opt.text}</Typography>}
+                      sx={{ m: 0, width: '100%', alignItems: 'flex-start' }}
+                    />
+                  </Paper>
                 ))}
-              </Box>
+              </RadioGroup>
+            )}
 
-              <Divider sx={{ my: 2 }} />
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>图例：</Typography>
-              <Box sx={{ display: 'flex', gap: 2, mb: 3 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 20, height: 20, bgcolor: 'primary.main', borderRadius: 1 }} />
-                  <Typography variant="caption">已答</Typography>
-                </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 20, height: 20, border: '1px solid', borderColor: 'divider', borderRadius: 1 }} />
-                  <Typography variant="caption">未答</Typography>
-                </Box>
-              </Box>
+            {qType === 'MULTI_CHOICE' && (
+              <FormGroup>
+                <FormLabel sx={{ mb: 1, color: 'text.secondary' }}>（多选）</FormLabel>
+                {currentQuestion.options?.map(opt => (
+                  <Paper
+                    key={opt.key}
+                    sx={{
+                      p: 2, mb: 1, cursor: 'pointer',
+                      border: '1px solid',
+                      borderColor: (answers[currentQuestion.id] || []).includes(opt.key) ? 'primary.main' : 'divider',
+                      bgcolor: (answers[currentQuestion.id] || []).includes(opt.key) ? 'action.selected' : 'transparent',
+                    }}
+                    onClick={() => handleMultiSelect(currentQuestion.id, opt.key)}
+                  >
+                    <FormControlLabel
+                      control={<Checkbox checked={(answers[currentQuestion.id] || []).includes(opt.key)} />}
+                      label={<Typography>{opt.key}. {opt.text}</Typography>}
+                      sx={{ m: 0, alignItems: 'flex-start' }}
+                    />
+                  </Paper>
+                ))}
+              </FormGroup>
+            )}
 
-              <Button variant="contained" color="success" fullWidth startIcon={<SendIcon />}
-                onClick={() => setShowConfirm(true)} disabled={submitting}>
-                {submitting ? '提交中...' : '提交测试'}
+            {qType === 'TRUE_FALSE' && (
+              <RadioGroup
+                value={answers[currentQuestion.id] || ''}
+                onChange={e => handleSelectAnswer(currentQuestion.id, e.target.value)}
+              >
+                {[{ val: 'true', label: '正确' }, { val: 'false', label: '错误' }].map(o => (
+                  <Paper
+                    key={o.val}
+                    sx={{
+                      p: 2, mb: 1, cursor: 'pointer',
+                      border: '1px solid',
+                      borderColor: answers[currentQuestion.id] === o.val ? 'primary.main' : 'divider',
+                      '&:hover': { bgcolor: 'action.hover' },
+                    }}
+                    onClick={() => handleSelectAnswer(currentQuestion.id, o.val)}
+                  >
+                    <FormControlLabel value={o.val} control={<Radio />} label={o.label} />
+                  </Paper>
+                ))}
+              </RadioGroup>
+            )}
+
+            {qType === 'FILL_BLANK' && (
+              <TextField
+                fullWidth placeholder="请输入答案"
+                value={answers[currentQuestion.id] || ''}
+                onChange={e => setAnswers(prev => ({ ...prev, [currentQuestion.id]: e.target.value }))}
+                onBlur={e => {
+                  const v = e.target.value.trim()
+                  if (v) handleSelectAnswer(currentQuestion.id, v)
+                }}
+                sx={{ mt: 2 }}
+              />
+            )}
+          </FormControl>
+
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 4 }}>
+            <Button
+              variant="outlined" startIcon={<ArrowBackIcon />}
+              disabled={currentGroupIdx === 0 && currentIdxInGroup === 0}
+              onClick={() => {
+                if (currentIdxInGroup > 0) {
+                  setCurrentIdxInGroup(prev => prev - 1)
+                } else if (currentGroupIdx > 0) {
+                  const prevGroup = subjectGroups[currentGroupIdx - 1]
+                  setCurrentGroupIdx(prev => prev - 1)
+                  setCurrentIdxInGroup(prevGroup.questions.length - 1)
+                }
+              }}
+            >
+              上一题
+            </Button>
+
+            {isLastInGroup ? (
+              isLastGroup ? (
+                <Button
+                  variant="contained" color="success" endIcon={<SendIcon />}
+                  onClick={() => setShowConfirm(true)} disabled={submitting}
+                >
+                  {submitting ? '提交中...' : '提交测试'}
+                </Button>
+              ) : (
+                <Button
+                  variant="contained" color="info" endIcon={<ArrowForwardIcon />}
+                  onClick={() => {
+                    setCurrentGroupIdx(prev => prev + 1)
+                    setCurrentIdxInGroup(0)
+                    startSubjectTimer()
+                  }}
+                >
+                  下一科 {subjectGroups[currentGroupIdx + 1]?.subject.name}
+                </Button>
+              )
+            ) : (
+              <Button
+                variant="outlined" endIcon={<ArrowForwardIcon />}
+                onClick={() => setCurrentIdxInGroup(prev => prev + 1)}
+              >
+                下一题
               </Button>
-              {submitError && <Alert severity="error" sx={{ mt: 2 }}>提交失败：{submitError}</Alert>}
-            </Paper>
-          </Grid>
-        </Grid>
+            )}
+          </Box>
+        </Paper>
+
+        {/* 答题卡 */}
+        <Paper sx={{ p: 2, mt: 2 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
+            <Typography variant="subtitle2">答题卡</Typography>
+            <Typography variant="caption" color="text.secondary">
+              已答 {answeredCount} / {totalQuestions} 题
+            </Typography>
+          </Box>
+
+          {subjectGroups.map((group, gi) => {
+            const answered = group.questions.filter(q => answers[q.id] != null && String(answers[q.id]).trim() !== '').length
+            const pct = group.questions.length > 0 ? (answered / group.questions.length) * 100 : 0
+            const isActive = gi === currentGroupIdx
+            return (
+              <Box key={group.subjectId} sx={{ mb: 1.5 }}>
+                <Box
+                  sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5, cursor: 'pointer' }}
+                  onClick={() => goToGroupQuestion(gi, 0)}
+                >
+                  <Typography
+                    variant="caption" fontWeight="bold"
+                    color={isActive ? 'primary' : 'text.secondary'}
+                    sx={{ width: 72, fontSize: '0.72rem', flexShrink: 0 }}
+                  >
+                    {isActive ? '\u25B6 ' : ''}{group.subject.name}
+                  </Typography>
+                  <LinearProgress
+                    variant="determinate" value={pct}
+                    sx={{
+                      flex: 1, height: 3, borderRadius: 2,
+                      bgcolor: 'grey.200',
+                      '& .MuiLinearProgress-bar': { bgcolor: isActive ? 'primary.main' : 'grey.400' },
+                    }}
+                  />
+                  <Typography variant="caption" color="text.secondary" sx={{ width: 32, textAlign: 'right', fontSize: '0.68rem' }}>
+                    {answered}/{group.questions.length}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, pl: 9 }}>
+                  {group.questions.map((q, qi) => {
+                    const isAnswered = answers[q.id] != null && String(answers[q.id]).trim() !== ''
+                    const isCurrent = gi === currentGroupIdx && qi === currentIdxInGroup
+                    return (
+                      <Chip
+                        key={q.id} label={qi + 1} clickable
+                        onClick={() => goToGroupQuestion(gi, qi)}
+                        size="small"
+                        sx={{
+                          minWidth: 28, height: 24, fontSize: '0.68rem',
+                          bgcolor: isCurrent ? 'primary.main' : isAnswered ? 'primary.light' : 'grey.200',
+                          color: isCurrent ? 'white' : isAnswered ? 'primary.dark' : 'text.secondary',
+                          fontWeight: isCurrent ? 'bold' : 'normal',
+                        }}
+                      />
+                    )
+                  })}
+                </Box>
+              </Box>
+            )
+          })}
+        </Paper>
+
+        {submitError && <Alert severity="error" sx={{ mt: 2 }}>提交失败：{submitError}</Alert>}
       </Container>
 
-      {/* 提交确认对话框 */}
-      <Dialog open={showConfirm} onClose={() => setShowConfirm(false)}>
+      <Dialog open={showConfirm} onClose={() => !submitting && setShowConfirm(false)}>
         <DialogTitle>确认提交</DialogTitle>
         <DialogContent>
           <Typography>
-            您已回答 {answeredCount} / {questions.length} 题，
-            {answeredCount < questions.length && `还有 ${questions.length - answeredCount} 题未作答，`}
+            已回答 {answeredCount} / {totalQuestions} 题，
+            {answeredCount < totalQuestions && (
+              <>还有 <strong>{totalQuestions - answeredCount}</strong> 题未作答，</>
+            )}
             确认提交测试吗？
           </Typography>
+          {totalTimeLeft < 60 && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              全局剩余时间不足 {totalTimeLeft} 秒，系统即将自动交卷！
+            </Alert>
+          )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setShowConfirm(false)}>取消</Button>
-          <Button onClick={handleSubmit} variant="contained" color="success">确认提交</Button>
+          <Button onClick={() => setShowConfirm(false)} disabled={submitting}>取消</Button>
+          <Button onClick={() => void handleSubmit()} variant="contained" color="success" disabled={submitting}>
+            {submitting ? '提交中...' : '确认提交'}
+          </Button>
         </DialogActions>
       </Dialog>
     </Box>
