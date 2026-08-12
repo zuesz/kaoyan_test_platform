@@ -28,6 +28,7 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import PsychologyIcon from '@mui/icons-material/Psychology'
 import SchoolIcon from '@mui/icons-material/School'
 import BarChartIcon from '@mui/icons-material/BarChart'
+import { RichText } from '../components/RichText'
 import {
   getTestResult,
   getQuestionTypeLabel,
@@ -480,7 +481,8 @@ export default function TestResultPage() {
                       {answer.analysis && (
                         <Grid item xs={12}>
                           <Alert severity="info" sx={{ mt: 1 }}>
-                            解析：{answer.analysis}
+                            <Typography variant="body2" fontWeight="bold" sx={{ mb: 0.5 }}>解析</Typography>
+                            <RichText content={answer.analysis} />
                           </Alert>
                         </Grid>
                       )}

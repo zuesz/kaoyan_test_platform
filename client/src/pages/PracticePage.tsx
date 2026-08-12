@@ -21,6 +21,7 @@ import {
   TestSession as ApiTestSession,
 } from '../services/testService'
 import { getSubjects, getQuestionCount, Subject } from '../services/subjectService'
+import { RichText } from '../components/RichText'
 
 interface Question {
   id: string
@@ -864,9 +865,10 @@ export default function PracticePage() {
 
         {/* ── 题目内容 ─────────────────────────────────── */}
         <Paper sx={{ p: 3, mb: 3 }}>
-          <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>
-            {currentQuestion.stem}
-          </Typography>
+          <RichText
+            content={currentQuestion.stem}
+            className="rich-text-stem"
+          />
         </Paper>
 
         {/* ── 选项区 ─────────────────────────────────── */}

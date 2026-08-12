@@ -53,6 +53,7 @@ import {
   Replay as ReplayIcon,
   Timer as TimerIcon,
 } from '@mui/icons-material'
+import { RichText } from '../components/RichText'
 import { useNavigate } from 'react-router-dom'
 import api from '../services/api'
 import {
@@ -444,9 +445,7 @@ export default function ErrorBookPage() {
                     <Typography>查看解析</Typography>
                   </AccordionSummary>
                   <AccordionDetails>
-                    <Typography variant="body2" color="text.secondary">
-                      {selectedQuestion.analysis}
-                    </Typography>
+                    <RichText content={selectedQuestion.analysis} />
                   </AccordionDetails>
                 </Accordion>
               )}
