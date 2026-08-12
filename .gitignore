@@ -61,6 +61,7 @@ logs/
 # Backup
 server_core_backup_20260805/
 *_backup*/
+*.bak
 
 # OS
 .DS_Store
