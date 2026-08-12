@@ -5,28 +5,53 @@
 ---
 
 ## 当前进程状态
-- 后端 uvicorn：PID **26396** 监听 0.0.0.0:8000
-- 前端 vite：PID **21960** 监听 [::1]:5173
-- git：最新提交 `541d022`，工作区干净
+- 后端 uvicorn：PID **26396**（上次记录）监听 0.0.0.0:8000
+- 前端 vite：PID **21960**（上次记录）监听 [::1]:5173
+- git：最新提交 `747ba13`，工作区干净（`import_mock_papers.py` 修复已提交）
+> ⚠️ 重启后需用 `netstat -ano | Select-String ":8000.*LISTENING"` 确认 PID
 - curl 验证后端正常：`GET /questions/count` → `{"count":363}`
 
 ---
 
-## 数据库状态（2026-08-11 最终，共 363 题 / 8 个有效科目）
+## 数据库状态（2026-08-12 更新，**1295 题 / 23 个有效科目**）
 
+### 核心科目题量
 | 科目 | id 前缀 | category | 题量 |
 |---|---|---|---|
-| 考研政治 | `e4862c49` | political | 101 |
-| 考研数学一 | `84ab9823` | math | 72 |
-| 考研英语一 | `64655d0e` | english | 55 |
-| 计算机408 | `94ac82ab` | specialized | 99 |
-| 经济类联考(396) | `b27477d8` | specialized | 10 |
-| 管理类联考(199) | `8e26b9e7` | specialized | 8 |
-| 431金融学综合 | `b69f95a7` | specialized | 9 |
-| 法学基础 | `e00e27cc` | specialized | 9 |
-| **合计** | | | **363** |
+| 考研政治 | `e4862c49` | political | 134 |
+| 考研数学一 | `84ab9823` | math | 94 |
+| 考研英语一 | `64655d0e` | english | 100 |
+| 计算机408 | `94ac82ab` | specialized | 105 |
+| 396 经济类联考 | `b27477d8` | specialized | 31 |
+| 199 管理类联考 | `8e26b9e7` | specialized | 30 |
+| 431 金融学综合 | `b69f95a7` | specialized | 119 |
+| 法学基础 | `e00e27cc` | specialized | 30 |
+| **合计（活跃）** | | | **~643** |
+
+### 2026-08-12 新增科目（模拟卷导入）
+| code | 名称 | 题量 |
+|---|---|---|
+| math_2 | 考研数学二 | 22 |
+| math_3 | 考研数学三 | 22 |
+| english_2 | 考研英语二 | 42 |
+| criminal_law_035101 | 刑法学 | 38 |
+| civil_law_035101 | 民法学 | 38 |
+| signal_system | 信号与系统 | 19 |
+| mechanics | 材料力学·结构力学 | 19 |
+| physical_chem | 物理化学 | 19 |
+| control_theory | 自动控制原理 | 19 |
+| subj_306 | 临床医学综合 | 165 |
+| subj_311 | 教育学 | 56 |
+| subj_312 | 心理学 | 83 |
+| subj_313 | 历史学 | 26 |
+| subj_414 | 植物生理生化 | 42 |
+| subj_415 | 动物生理生化 | 42 |
+
+> 导入工具：`server/scripts/import_mock_papers.py`（需 query params，详见避坑）
 
 **已停用科目**（is_active=0）：`c8e264a8`（political2）、`510a3648`（political3）、`0d6f9573`（politics）。
+
+**后端 /subjects 返回 category 为小写**：`political / math / english / specialized`
 
 **后端 /subjects 返回 category 为小写**：`political / math / english / specialized`
 （⚠️ 重要：前端比对必须用小写，见下方避坑）
