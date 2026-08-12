@@ -1,0 +1,127 @@
+classDiagram
+    %% ── 值对象 / 数据结构 ──────────────────────────────
+    class QuestionSpec {
+        +str type
+        +str difficulty
+        +str content
+        +dict options
+        +str answer
+        +str analysis
+        +str source
+        +int year
+        +__init__(type, difficulty, content, options, answer, analysis, source, year=2025)
+        +from_tuple(t: tuple) QuestionSpec
+        +to_api_body(subject_id: str) dict
+        +validate() list[str]
+    }
+
+    class Finding {
+        +str level
+        +str rule
+        +str question_id
+        +str subject_code
+        +str content_head
+        +str detail
+        +str suggestion
+        +__init__(level, rule, question_id, subject_code, content_head, detail, suggestion)
+        +to_row() str
+    }
+
+    class DedupAction {
+        +str keep_id
+        +list~str~ drop_ids
+        +str subject_code
+        +str content_head
+        +int total
+        +__init__(keep_id, drop_ids, subject_code, content_head, total)
+    }
+
+    %% ── 基础设施层 ────────────────────────────────────
+    class Normalizer {
+        <<static>>
+        +norm_content(s: str) str
+        +norm_type(s: str) str
+        +norm_difficulty(s: str) str
+        +norm_answer(s: str) str
+        +norm_options(o) dict
+        +is_choice_type(t: str) bool
+    }
+
+    class ApiClient {
+        -str base_url
+        -str _token
+        +__init__(base_url: str)
+        +login(email: str, pwd: str) str
+        +request(method, path, body=None, auth=True) dict
+        +get_subject_map() dict
+        +create_question(body: dict) dict
+        +count_questions(subject_id=None) int
+        +health() dict
+    }
+
+    class BankRepo {
+        -str db_path
+        -Connection _conn
+        +__init__(db_path: str)
+        +connect() Connection
+        +backup() str
+        +subject_map() dict
+        +existing_contents(subject_id: str) set~str~
+        +fetch_questions(subject_code=None) list~Row~
+        +soft_delete(ids: list~str~) int
+        +update_fields(qid, answer=None, analysis=None) int
+        +canonicalize_enums() dict
+        +close() None
+    }
+
+    %% ── 应用层 ───────────────────────────────────────
+    class BankInjector {
+        -ApiClient client
+        -BankRepo repo
+        -dict banks
+        +__init__(client, repo, banks)
+        +plan(target: int) dict
+        +execute(plan: dict, apply: bool) dict
+        +report(result: dict) str
+    }
+
+    class QaScanner {
+        -BankRepo repo
+        -set~str~ whitelist
+        +__init__(repo, whitelist)
+        +scan(subject_code: str) list~Finding~
+        -_rule_structural(row) list~Finding~
+        -_rule_answer_in_options(row) list~Finding~
+        -_rule_letter_conflict(row) list~Finding~
+        -_rule_text_overlap(row) list~Finding~
+        -_rule_enum_casing(row) list~Finding~
+        +render_report(findings, stats) str
+    }
+
+    class DedupPlanner {
+        -BankRepo repo
+        +__init__(repo)
+        +plan(subject_code: str) list~DedupAction~
+        +apply(actions: list~DedupAction~) int
+    }
+
+    class SmokeVerifier {
+        -ApiClient client
+        +__init__(client)
+        +verify_health() bool
+        +verify_bank_counts(expected: dict) dict
+        +verify_quiz_flow(subject_id: str) bool
+    }
+
+    %% ── 关系 ─────────────────────────────────────────
+    BankInjector --> ApiClient : 写入走 HTTP API
+    BankInjector --> BankRepo : 读取已存在题干做幂等去重
+    BankInjector ..> QuestionSpec : 消费题目规格
+    QuestionSpec ..> Normalizer : 字段规范化
+    QaScanner --> BankRepo : 只读扫描
+    QaScanner ..> Finding : 产出
+    QaScanner ..> Normalizer : 大小写/答案归一
+    DedupPlanner --> BankRepo : 读 + 软删除
+    DedupPlanner ..> DedupAction : 产出
+    SmokeVerifier --> ApiClient : 冒烟校验
+    BankRepo ..> Normalizer : 枚举规范化

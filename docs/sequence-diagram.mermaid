@@ -1,0 +1,101 @@
+sequenceDiagram
+    autonumber
+    actor Eng as 工程师
+    participant CLI as expand_specialized_banks.py
+    participant Inj as BankInjector
+    participant Repo as BankRepo (sqlite3 只读)
+    participant Api as ApiClient
+    participant Srv as FastAPI :8000
+    participant DB as kaoyan_dev.db
+
+    %% ── 阶段一：幂等补题（P0-1）──────────────────────
+    rect rgb(235, 245, 255)
+    note over Eng, DB: 阶段一 P0-1 幂等补题（law_base +15）
+    Eng->>CLI: python expand_specialized_banks.py --dry-run
+    CLI->>Api: health()
+    Api->>Srv: GET /health
+    Srv-->>Api: {"status":"healthy"}
+    CLI->>Api: login(admin@test.com, Admin123456)
+    Api->>Srv: POST /api/v1/auth/login
+    Srv-->>Api: {access_token}
+    CLI->>Inj: plan(target=30)
+    Inj->>Repo: subject_map()
+    Repo->>DB: SELECT id, code FROM subjects WHERE is_active=1
+    DB-->>Repo: {396,199,431,law_base,...}
+    loop 每个专业课科目
+        Inj->>Repo: existing_contents(subject_id)
+        Repo->>DB: SELECT content FROM questions WHERE subject_id=?
+        DB-->>Repo: set(已有题干)
+        Inj->>Inj: norm_content 比对，过滤已存在题目
+    end
+    Inj-->>CLI: plan{law_base:+15, 396:skip31, 199:skip30, 431:skip30}
+    CLI-->>Eng: 打印计划（不写库）
+    Eng->>CLI: python expand_specialized_banks.py --apply
+    CLI->>Inj: execute(plan, apply=True)
+    loop 仅计划内的新题
+        Inj->>Api: create_question(body)
+        Api->>Srv: POST /api/v1/admin/questions (Bearer)
+        Srv->>DB: INSERT INTO questions
+        Srv-->>Api: {id, ...}
+    end
+    Inj-->>CLI: {inserted:15, skipped:73, failed:0}
+    CLI->>Api: count_questions(law_base)
+    Api->>Srv: GET /api/v1/questions/count?subject_id=...
+    Srv-->>CLI: {"count":30}
+    end
+
+    %% ── 阶段二：质检扫描（P0-2）─────────────────────
+    rect rgb(240, 255, 240)
+    note over Eng, DB: 阶段二 P0-2 质检扫描（只读，产出清单）
+    Eng->>CLI: python qa_question_bank.py scan --subject computer_408
+    CLI->>Repo: fetch_questions("computer_408")
+    Repo->>DB: SELECT id,type,content,options,answer,analysis FROM questions JOIN subjects
+    DB-->>Repo: 99 rows
+    loop 每题依次跑 5 条规则
+        CLI->>CLI: _rule_structural / answer_in_options
+        CLI->>CLI: _rule_letter_conflict（解析点名字母 vs answer）
+        CLI->>CLI: _rule_text_overlap（正确项文本 vs 干扰项文本）
+        CLI->>CLI: _rule_enum_casing（type/difficulty 大小写）
+        CLI->>CLI: 命中 whitelist 则降级为 INFO
+    end
+    CLI-->>Eng: docs/qa_cs408_report.md（分级清单 + 重复题清单）
+    Eng->>Eng: 人工确认矛盾题（仅确认项才进入修正）
+    end
+
+    %% ── 阶段三：去重 + 枚举规范化（P0-2/P1）──────────
+    rect rgb(255, 248, 235)
+    note over Eng, DB: 阶段三 去重与枚举规范化（写库，先备份）
+    Eng->>CLI: python qa_question_bank.py dedup --subject computer_408 --dry-run
+    CLI->>Repo: DedupPlanner.plan("computer_408")
+    Repo->>DB: SELECT content, GROUP_CONCAT(id) GROUP BY content HAVING COUNT(*)>1
+    DB-->>Repo: 6 组重复（18 冗余行）
+    CLI-->>Eng: 待软删除清单（保留 created_at 最早一条）
+    Eng->>CLI: python qa_question_bank.py dedup --subject computer_408 --apply
+    CLI->>Repo: backup()
+    Repo->>DB: 复制为 kaoyan_dev.db.bak-<ts>
+    CLI->>Repo: soft_delete(drop_ids)
+    Repo->>DB: BEGIN; UPDATE questions SET is_active=0 WHERE id IN (...); COMMIT
+    DB-->>Repo: rowcount=18
+    CLI->>Repo: canonicalize_enums()
+    Repo->>DB: UPDATE questions SET type=lower(type), difficulty=lower(difficulty) WHERE type<>lower(type) OR difficulty<>lower(difficulty)
+    DB-->>Repo: rowcount=151
+    CLI-->>Eng: 已软删除 18 行；已规范化 151 行
+    end
+
+    %% ── 阶段四：清理与冒烟（P1）─────────────────────
+    rect rgb(250, 240, 255)
+    note over Eng, Srv: 阶段四 P1 遗留脚本清理 + 冒烟回归
+    Eng->>Eng: git rm final_fix.py fix_all_files.py fix_all_models.py fix_files_v2.py smart_fix.py server/_migrate_multi_subject.py
+    Eng->>Srv: 重启服务（释放 SQLite 连接缓存）
+    Eng->>CLI: python qa_question_bank.py verify
+    CLI->>Api: health()
+    Api->>Srv: GET /health
+    Srv-->>Api: {"status":"healthy"}
+    CLI->>Api: count_questions() 全量 + 各科目
+    Api->>Srv: GET /api/v1/questions/count
+    Srv-->>Api: {"count":430}
+    CLI->>Api: GET /api/v1/questions/random?subject_id=law_base&count=5
+    Api->>Srv: 刷题核心接口
+    Srv-->>Api: 5 题（options 均为 dict，可通过 QuestionResponse 校验）
+    CLI-->>Eng: 冒烟通过 ✅
+    end
