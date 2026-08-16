@@ -10,6 +10,8 @@ export interface WeakPoint {
   accuracy: number
   priority_score: number
   diagnosis: string
+  action_label?: string
+  recommendation?: string
 }
 
 export interface PlanMilestone {
@@ -26,6 +28,7 @@ export interface DailyTask {
   description: string
   hours: number
   knowledge_point_name?: string
+  action_label?: string
   status: TaskStatus
 }
 
@@ -46,7 +49,7 @@ export interface StudyPlan {
 }
 
 export interface GeneratePlanParams {
-  subject_id: string
+  subject_id?: string
   start_date: string // YYYY-MM-DD
   end_date: string // YYYY-MM-DD
   phase: PlanPhase
@@ -68,16 +71,19 @@ function adaptPlan(res: any): StudyPlan {
       kp_id: w.kp_id,
       kp_name: w.kp_name || w.name || w.kp_id,
       accuracy: w.accuracy,
-      priority_score: w.priority_score,
+      priority_score: w.priority_score ?? w.priority ?? 0,
       diagnosis: w.diagnosis || '',
+      action_label: w.action_label || '',
+      recommendation: w.recommendation || '',
     })),
     daily_tasks: (res.tasks || []).map((t: any) => ({
       id: t.id,
       day_index: t.day_index,
       type: t.type,
-      description: t.title || t.description || `第${t.day_index}天任务`,
+      description: t.description || t.title || `第${t.day_index}天任务`,
       hours: t.hours || 0,
-      knowledge_point_name: undefined,
+      knowledge_point_name: t.knowledge_point_name,
+      action_label: t.action_label,
       status: t.status,
     })),
     milestones: (res.milestones || []).map((m: any) => ({

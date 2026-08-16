@@ -1,4 +1,4 @@
-﻿# 考研测试平台后端依赖
+# 考研测试平台后端依赖
 # Python 3.11+
 
 # ===== 核心框架 =====
@@ -40,10 +40,12 @@ celery[redis]==5.3.6
 # playwright==1.41.0
 
 # ===== OCR（可选，按需安装）=====
+# Tesseract OCR 引擎依赖（Windows 11 下需单独安装 Tesseract-OCR 可执行程序）
+pytesseract==0.3.10
+Pillow>=10.2.0
 # paddleocr==2.9.1
 # paddlepaddle==3.1.1
 # opencv-python==4.10.0.84
-# pillow==10.2.0
 
 # ===== 向量搜索（可选）=====
 # sentence-transformers==2.3.1

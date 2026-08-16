@@ -15,9 +15,6 @@ import {
   ListItemButton,
   IconButton,
   Divider,
-  Avatar,
-  Menu,
-  MenuItem,
   Badge,
   Tooltip,
   useTheme,
@@ -34,13 +31,10 @@ import {
   Person as PersonIcon,
   Settings as SettingsIcon,
   Notifications as NotificationsIcon,
-  Logout as LogoutIcon,
   ChevronLeft as ChevronLeftIcon,
   ExpandMore as ExpandMoreIcon,
-  AdminPanelSettings as AdminIcon,
 } from '@mui/icons-material'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { useAuthStore } from '../stores/authStore'
 
 const DRAWER_WIDTH = 260
 
@@ -73,10 +67,8 @@ export default function Layout({ children }: LayoutProps) {
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null)
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, logout } = useAuthStore()
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen)
@@ -89,18 +81,6 @@ export default function Layout({ children }: LayoutProps) {
     }
   }
 
-  const handleMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
-    setAnchorEl(event.currentTarget)
-  }
-
-  const handleMenuClose = () => {
-    setAnchorEl(null)
-  }
-
-  const handleLogout = () => {
-    handleMenuClose()
-    logout()
-  }
 
   const drawerContent = (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -164,23 +144,6 @@ export default function Layout({ children }: LayoutProps) {
         ))}
       </List>
 
-      {/* 用户信息 */}
-      <Divider />
-      <Box sx={{ p: 2 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Avatar sx={{ width: 36, height: 36, bgcolor: 'primary.main' }}>
-            {user?.nickname?.[0]?.toUpperCase() || 'U'}
-          </Avatar>
-          <Box sx={{ flex: 1, overflow: 'hidden' }}>
-            <Typography variant="body2" sx={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user?.nickname || '用户'}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user?.email}
-            </Typography>
-          </Box>
-        </Box>
-      </Box>
     </Box>
   )
 
@@ -211,38 +174,9 @@ export default function Layout({ children }: LayoutProps) {
               <NotificationsIcon />
             </Badge>
           </IconButton>
-          <IconButton color="inherit" onClick={handleMenuOpen}>
-            <Avatar sx={{ width: 32, height: 32, bgcolor: 'secondary.main' }}>
-              {user?.nickname?.[0]?.toUpperCase() || 'U'}
-            </Avatar>
-          </IconButton>
         </Toolbar>
       </AppBar>
 
-      {/* 用户菜单 */}
-      <Menu
-        anchorEl={anchorEl}
-        open={Boolean(anchorEl)}
-        onClose={handleMenuClose}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-      >
-        <MenuItem onClick={() => { handleMenuClose(); navigate('/profile') }}>
-          <PersonIcon sx={{ mr: 1 }} /> 个人中心
-        </MenuItem>
-        <MenuItem onClick={() => { handleMenuClose(); navigate('/settings') }}>
-          <SettingsIcon sx={{ mr: 1 }} /> 设置
-        </MenuItem>
-        {user?.role === 'ADMIN' && (
-          <MenuItem onClick={() => { handleMenuClose(); navigate('/admin') }}>
-            <AdminIcon sx={{ mr: 1 }} /> 后台管理
-          </MenuItem>
-        )}
-        <Divider />
-        <MenuItem onClick={handleLogout} sx={{ color: 'error.main' }}>
-          <LogoutIcon sx={{ mr: 1 }} /> 退出登录
-        </MenuItem>
-      </Menu>
 
       {/* 侧边栏 */}
       <Box

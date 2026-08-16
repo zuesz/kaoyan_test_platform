@@ -11,6 +11,7 @@ from sqlalchemy import select, func
 from app.models.question import Question
 from app.models.subject import KnowledgePoint
 from app.models.test import TestSession, TestAnswer
+from app.models.solution import UserSolution
 
 
 class WeakPointAnalyzer:
@@ -63,11 +64,21 @@ class WeakPointAnalyzer:
         result = await self.db.execute(query)
         answers = result.scalars().all()
 
-        if not answers:
+        # 同时纳入学生自己的解答（拍照/自评），仅取已自评(is_correct 非 None)的记录，
+        # 与系统判分作答合并进同一薄弱点分析，形成"作答→薄弱知识点"完整闭环。
+        sol_result = await self.db.execute(
+            select(UserSolution).where(
+                UserSolution.user_id == str(user_id),
+                UserSolution.is_correct.isnot(None),
+            )
+        )
+        solutions = sol_result.scalars().all()
+
+        if not answers and not solutions:
             return []
 
-        # 按知识点聚合统计
-        kp_stats = await self._aggregate_knowledge_point_stats(answers)
+        # 按知识点聚合统计（合并两类来源）
+        kp_stats = await self._aggregate_knowledge_point_stats(answers, solutions)
 
         # 计算优先级分数
         weak_points = await self._calculate_priority_scores(kp_stats)
@@ -80,37 +91,60 @@ class WeakPointAnalyzer:
     async def _aggregate_knowledge_point_stats(
         self,
         answers: List[TestAnswer],
+        solutions: List[UserSolution],
     ) -> Dict[str, Dict[str, Any]]:
-        """聚合每个知识点的统计数据。"""
+        """聚合每个知识点的统计数据（合并系统判分作答与学生自评解答）。"""
         kp_stats: Dict[str, Dict[str, Any]] = {}
 
+        # 1) 系统判分作答（TestAnswer）
         for answer in answers:
-            # 获取题目信息
-            result = await self.db.execute(
-                select(Question).where(Question.id == answer.question_id)
-            )
-            question = result.scalar_one_or_none()
-
-            # 题目可能未关联知识点，跳过
+            question = await self._get_question(answer.question_id)
             if not question or not question.knowledge_point_id:
                 continue
-
             kp_id = question.knowledge_point_id
-            if kp_id not in kp_stats:
-                kp_stats[kp_id] = {
-                    "kp_id": kp_id,
-                    "total_attempts": 0,
-                    "correct_attempts": 0,
-                    "total_score": 0.0,
-                    "exam_frequency": 0,
-                }
+            self._bump(kp_stats, kp_id, is_correct=bool(answer.is_correct), score=answer.score)
 
-            kp_stats[kp_id]["total_attempts"] += 1
-            if answer.is_correct:
-                kp_stats[kp_id]["correct_attempts"] += 1
-                kp_stats[kp_id]["total_score"] += answer.score
+        # 2) 学生自评解答（UserSolution，无 score 字段）
+        for sol in solutions:
+            question = await self._get_question(sol.question_id)
+            if not question or not question.knowledge_point_id:
+                continue
+            if sol.is_correct is None:
+                continue
+            kp_id = question.knowledge_point_id
+            self._bump(kp_stats, kp_id, is_correct=bool(sol.is_correct), score=None)
 
         return kp_stats
+
+    async def _get_question(self, question_id: Any) -> Optional[Question]:
+        """按题目 ID 取题目（含知识点外键）。"""
+        result = await self.db.execute(
+            select(Question).where(Question.id == question_id)
+        )
+        return result.scalar_one_or_none()
+
+    @staticmethod
+    def _bump(
+        kp_stats: Dict[str, Dict[str, Any]],
+        kp_id: Any,
+        is_correct: bool,
+        score: Optional[float],
+    ) -> None:
+        """对某个知识点的聚合计数 +1，并在正确时累加正确数与得分。"""
+        kp_id = str(kp_id)
+        if kp_id not in kp_stats:
+            kp_stats[kp_id] = {
+                "kp_id": kp_id,
+                "total_attempts": 0,
+                "correct_attempts": 0,
+                "total_score": 0.0,
+                "exam_frequency": 0,
+            }
+        kp_stats[kp_id]["total_attempts"] += 1
+        if is_correct:
+            kp_stats[kp_id]["correct_attempts"] += 1
+            if score is not None:
+                kp_stats[kp_id]["total_score"] += score
 
     async def _calculate_priority_scores(
         self,
@@ -120,7 +154,9 @@ class WeakPointAnalyzer:
         weak_points: List[Dict[str, Any]] = []
 
         # 批量查询知识点的权重信息
-        kp_ids = [UUID(kp_id) for kp_id in kp_stats.keys()]
+        # 注意：KnowledgePoint.id 是 String(36) 列（非 UUID 列），
+        # kp_stats 的 key 已是字符串，直接按字符串匹配，避免 UUID 对象比对失败。
+        kp_ids = list(kp_stats.keys())
 
         result = await self.db.execute(
             select(KnowledgePoint).where(KnowledgePoint.id.in_(kp_ids))
@@ -158,14 +194,19 @@ class WeakPointAnalyzer:
 
             # 仅保留薄弱知识点（正确率 < 阈值）
             if accuracy < self.WEAK_THRESHOLD:
+                action = self.build_action_guidance(accuracy)
                 weak_points.append(
                     {
                         "kp_id": kp_id,
+                        "name": kp_info.name if kp_info else "未知知识点",
                         "accuracy": round(accuracy, 4),
                         "total_attempts": stats["total_attempts"],
                         "correct_attempts": stats["correct_attempts"],
                         "priority_score": round(priority_score, 2),
                         "diagnosis": self._get_diagnosis(accuracy),
+                        "action_level": action["action_level"],
+                        "action_label": action["action_label"],
+                        "recommendation": action["recommendation"],
                     }
                 )
 
@@ -182,18 +223,54 @@ class WeakPointAnalyzer:
         else:
             return "接近达标，需要巩固提升"
 
+    @staticmethod
+    def build_action_guidance(accuracy: float, is_tested: bool = True) -> Dict[str, str]:
+        """根据正确率生成该知识点的行动等级标签与具体复习建议。
+
+        用于在复习计划中标注每个知识点「需加强 / 需熟悉」等明确行动，
+        并给出针对该知识点的详细、具体的复习计划。
+        """
+        if not is_tested:
+            return {
+                "action_level": "familiarize",
+                "action_label": "需熟悉（未测试）",
+                "recommendation": "尚未测试，请按大纲重点熟悉该知识点，先建立基本认知，"
+                                  "再通过专项练习检验掌握程度，避免盲点。",
+            }
+        if accuracy < 0.3:
+            return {
+                "action_level": "critical",
+                "action_label": "需重点加强",
+                "recommendation": "概念理解不清，建议从教材/讲义重新系统学习该知识点基本概念与原理，"
+                                  "配合基础例题逐题精做，每天专项训练不少于 40 分钟，先求懂再求快。",
+            }
+        elif accuracy < 0.5:
+            return {
+                "action_level": "weak",
+                "action_label": "需系统加强",
+                "recommendation": "基础较薄弱，建议先梳理知识框架与核心公式，再通过分题型专项练习巩固，"
+                                  "重点纠正高频易错点。",
+            }
+        else:  # 0.5 <= accuracy < 0.6（薄弱点范围）
+            return {
+                "action_level": "partial",
+                "action_label": "需熟悉巩固",
+                "recommendation": "已部分掌握，建议针对薄弱题型做强化练习，归纳解题套路与易混易错点，"
+                                  "将正确率稳定提升到达标线以上。",
+            }
+
     async def get_prerequisite_knowledge(self, kp_id: str) -> List[str]:
         """获取知识点的前置知识点（用于推荐学习路径）。"""
         result = await self.db.execute(
-            select(KnowledgePoint).where(KnowledgePoint.id == UUID(kp_id))
+            select(KnowledgePoint).where(KnowledgePoint.id == kp_id)
         )
         kp = result.scalar_one_or_none()
 
         if not kp or not kp.parent_id:
             return []
 
-        # 返回父知识点 ID
-        return [kp.parent_id]
+        # 返回父知识点 ID（id 为 String 列，直接返回）
+        return [str(kp.parent_id)]
 
 
 class StudyPlanGenerator:
@@ -327,12 +404,19 @@ class StudyPlanGenerator:
                 # 选择当天重点学习的知识点
                 target_kp = self._select_daily_kp(weak_points, time_distribution, day)
 
+                wp = next((w for w in weak_points if w["kp_id"] == target_kp), None)
+                kp_name = wp.get("name", "未知知识点") if wp else "未知知识点"
+                action_label = wp.get("action_label", "需巩固") if wp else "需巩固"
+                recommendation = wp.get("recommendation", "") if wp else ""
                 task = {
                     "day_index": day,
                     "type": task_config["type"],
                     "hours": task_config["hours"],
-                    "description": task_config["description"],
+                    "description": f"【{kp_name}】{action_label} · {task_config['description']}",
                     "knowledge_point_id": target_kp,
+                    "knowledge_point_name": kp_name,
+                    "action_label": action_label,
+                    "recommendation": recommendation,
                     "status": "pending",
                 }
                 tasks.append(task)

@@ -61,6 +61,7 @@ export async function startTest(params: {
   subject_ids?: string[]        // 多科目模式
   subject_order?: string[]
   question_count?: number
+  per_subject_question_counts?: Record<string, number>  // 按科目指定题量（参考考研题型结构）
   difficulty?: string
   time_limit?: number
   shuffle?: boolean
@@ -117,6 +118,23 @@ export async function getTestResult(sessionId: string): Promise<TestResult> {
   return response.data
 }
 
+// 获取某科目在会话中的判分结果（逐科提交后的成绩分析）
+export async function getSubjectResult(sessionId: string, subjectId: string): Promise<{
+  subject_id: string
+  total: number
+  answered: number
+  correct: number
+  wrong: number
+  blank: number
+  score: number
+  by_type: { type: string; total: number; correct: number; wrong: number; blank: number; accuracy: number }[]
+}> {
+  const response = await api.get(`/tests/sessions/${sessionId}/subject-result`, {
+    params: { subject_id: subjectId },
+  })
+  return response.data
+}
+
 // 获取会话详情
 export async function getSessionDetail(sessionId: string): Promise<{
   session: TestSession
@@ -138,11 +156,13 @@ export const QUESTION_TYPE_LABELS: Record<string, string> = {
   SINGLE_CHOICE: '单选题',
   CHOICE: '单选题',
   MULTI_CHOICE: '多选题',
+  MULTIPLE_CHOICE: '多选题',
   TRUE_FALSE: '判断题',
   JUDGE: '判断题',
   FILL_BLANK: '填空题',
   BLANK: '填空题',
   SHORT_ANSWER: '简答题',
+  ESSAY: '简答题',
   CALCULATION: '计算题',
   COMPREHENSIVE: '综合题',
 }

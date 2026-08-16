@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 
 from app.core.config import settings
 from app.core.database import init_db
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 from app.api.v1.router import router as api_v1_router
 
 
@@ -40,6 +42,12 @@ app.add_middleware(
 
 # Register API routes
 app.include_router(api_v1_router, prefix="/api/v1")
+
+# Serve uploaded images (MUST match app/api/v1/upload.py -> server/uploads)
+UPLOAD_DIR = Path(__file__).parent.parent / "uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+if UPLOAD_DIR.is_dir():
+    app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
 
 @app.get("/", tags=["Root"])

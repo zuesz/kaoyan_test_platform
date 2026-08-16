@@ -1,6 +1,7 @@
 export { default as RegisterPage } from './RegisterPage'
 export { default as LoginPage } from './LoginPage'
 export { default as DashboardPage } from './DashboardPage'
+export { default as GuestHomePage } from './GuestHomePage'
 export { default as SubjectsPage } from './SubjectsPage'
 export { default as PracticePage } from './PracticePage'
 export { default as TestResultPage } from './TestResultPage'

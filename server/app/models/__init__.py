@@ -5,6 +5,7 @@ from app.models.question import Question, QuestionType, Difficulty
 from app.models.test import TestSession, TestAnswer
 from app.models.study_plan import StudyPlan, PlanTask
 from app.models.error_question import ErrorQuestion, ReviewRecord, MasteryLevel
+from app.models.solution import UserSolution
 
 __all__ = [
     # User
@@ -19,4 +20,6 @@ __all__ = [
     "StudyPlan", "PlanTask",
     # Error Question
     "ErrorQuestion", "ReviewRecord", "MasteryLevel",
+    # User Solution
+    "UserSolution",
 ]

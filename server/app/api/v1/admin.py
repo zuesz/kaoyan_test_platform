@@ -1,5 +1,5 @@
 """Admin API endpoints for platform management."""
-from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi import APIRouter, Depends, HTTPException, Body, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import Optional, Any
@@ -8,9 +8,11 @@ import uuid
 from app.core.database import get_db
 from app.core.security import get_current_active_user
 from app.models.user import User, UserRole
-from app.models.subject import Subject, SubjectCategory
+from app.models.subject import Subject, SubjectCategory, KnowledgePoint
 from app.models.question import Question, QuestionType, Difficulty
 from app.schemas.question import QuestionCreate, QuestionAdminCreate
+from app.services.question_generator import generate_questions_from_content
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -287,7 +289,76 @@ async def create_question(
         raise HTTPException(status_code=500, detail=f"Failed to create question: {str(e)}")
 
 
+# ── Question → Knowledge Point review ──────────────────────────────────────
+
+class QuestionKnowledgePointUpdate(BaseModel):
+    """Body to (re)assign a question's knowledge point. Null clears it."""
+    knowledge_point_id: Optional[str] = None
+
+
+@router.patch("/questions/{question_id}/knowledge-point")
+async def update_question_knowledge_point(
+    question_id: str,
+    body: QuestionKnowledgePointUpdate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Reassign a question's knowledge point (ADMIN review after auto-tagging).
+
+    Auto-tagging (P0-2) is a v1 keyword matcher and may assign a sub-optimal
+    KP within the same subject. This lets an admin correct the mapping so the
+    WeakPointAnalyzer aggregates into the right bucket.
+    """
+    require_admin(current_user)
+
+    result = await db.execute(select(Question).where(Question.id == question_id))
+    question = result.scalar_one_or_none()
+    if not question:
+        raise HTTPException(status_code=404, detail="Question not found")
+
+    if body.knowledge_point_id:
+        kp_result = await db.execute(
+            select(KnowledgePoint).where(KnowledgePoint.id == body.knowledge_point_id)
+        )
+        if not kp_result.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Knowledge point not found")
+
+    question.knowledge_point_id = body.knowledge_point_id
+    try:
+        await db.commit()
+        await db.refresh(question)
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail=f"Update failed: {str(e)}")
+
+    return {
+        "id": question.id,
+        "knowledge_point_id": question.knowledge_point_id,
+        "updated_at": question.updated_at.isoformat() if question.updated_at else None,
+    }
+
+
 # ── Seed Questions ────────────────────────────────────────────────────────────
+
+
+def _normalize_content(content: str) -> str:
+    """
+    归一化题干内容，用于幂等性去重检测。
+
+    归一化规则（运行环境：Windows 11）：
+      1. 去除首尾空白字符；
+      2. 去除所有空白字符（空格 / 制表符 / 换行符等）；
+      3. 转为小写。
+
+    这样即使两道题目的题干在格式上略有差异（如多空格、换行不同），
+    只要实质内容相同，归一化后的字符串就一致，从而可被识别为重复。
+    """
+    # str.split() 不传参数时会按任意空白字符分割并丢弃空串，
+    # 再用 ''.join(...) 拼接即可一次性去除所有空白字符（含首尾空白）。
+    no_whitespace = "".join(content.split())
+    # 转为小写，进一步消除大小写差异带来的误判。
+    return no_whitespace.lower()
+
 
 @router.post("/seed-questions")
 async def seed_questions(
@@ -295,14 +366,17 @@ async def seed_questions(
     db: AsyncSession = Depends(get_db)
 ):
     """Seed 3-5 test questions for development (ADMIN only)."""
+    # 鉴权：仅管理员可调用此端点。
     require_admin(current_user)
 
-    # Find first subject
+    # 查询第一条科目记录，作为种子题目的挂载科目。
     subj_result = await db.execute(select(Subject).limit(1))
     subject = subj_result.scalar_one_or_none()
     if not subject:
-        return {"created": 0, "message": "No subject found, skipping seed"}
+        # 数据库中没有任何科目，无法挂载种子题目，直接返回。
+        return {"created": 0, "skipped": 0, "message": "No subject found, skipping seed"}
 
+    # 种子题目数据（开发/测试环境使用），包含 5 道覆盖不同学科的基础题目。
     seed_data = [
         {
             "type": "single_choice",
@@ -356,9 +430,22 @@ async def seed_questions(
         },
     ]
 
+    # Query all existing question contents for this subject to build a deduplication set.
+    existing_result = await db.execute(
+        select(Question.content).where(Question.subject_id == subject.id)
+    )
+    existing_contents = existing_result.scalars().all()
+    existing_norms = {_normalize_content(c) for c in existing_contents}
+
     created = 0
+    skipped = 0
     try:
         for item in seed_data:
+            norm = _normalize_content(item["content"])
+            if norm in existing_norms:
+                skipped += 1
+                continue
+
             q = Question(
                 id=str(uuid.uuid4()),
                 subject_id=subject.id,
@@ -373,9 +460,15 @@ async def seed_questions(
             )
             db.add(q)
             created += 1
+            # Add to set to prevent duplicates within the same batch
+            existing_norms.add(norm)
 
         await db.commit()
-        return {"created": created, "message": f"Successfully created {created} test questions under subject '{subject.name}'"}
+        return {
+            "created": created,
+            "skipped": skipped,
+            "message": f"Successfully created {created} test questions under subject '{subject.name}'",
+        }
     except Exception as e:
         await db.rollback()
         raise HTTPException(status_code=500, detail=f"Seed failed: {str(e)}")
@@ -522,3 +615,87 @@ async def import_questions(
     except Exception as e:
         await db.rollback()
         raise HTTPException(status_code=500, detail=f"Import failed: {str(e)}")
+
+
+# ── AI Question Generation ────────────────────────────────────────────────────
+
+
+class AIGenerateRequest(BaseModel):
+    content: str
+    subject_id: str
+    count: int = 5
+    types: list[str] = ["single_choice", "multiple_choice", "true_false"]
+    difficulty: str = "medium"
+
+
+@router.post("/questions/generate")
+async def ai_generate_questions(
+    body: AIGenerateRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Generate questions from content using AI-free template generation (ADMIN only).
+
+    The generated questions are saved to the database.
+    """
+    require_admin(current_user)
+
+    questions = generate_questions_from_content(
+        content=body.content,
+        subject_id=body.subject_id,
+        count=body.count,
+        types=body.types,
+        difficulty=body.difficulty,
+    )
+
+    # Validate subject exists before saving
+    subj_result = await db.execute(select(Subject).where(Subject.id == body.subject_id))
+    if not subj_result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Subject not found")
+
+    created = []
+    for q_data in questions:
+        # Try to match a knowledge point by name
+        kp_id = None
+        if q_data.get("knowledge_point"):
+            kp_result = await db.execute(
+                select(KnowledgePoint).where(
+                    KnowledgePoint.subject_id == body.subject_id,
+                    KnowledgePoint.name.like(f"%{q_data['knowledge_point']}%")
+                )
+            )
+            kp = kp_result.scalar_one_or_none()
+            if kp:
+                kp_id = kp.id
+
+        q = Question(
+            id=str(uuid.uuid4()),
+            subject_id=body.subject_id,
+            knowledge_point_id=kp_id,
+            type=q_data["type"],
+            difficulty=q_data["difficulty"],
+            content=q_data["content"],
+            options=q_data.get("options"),
+            answer=q_data["answer"],
+            analysis=q_data.get("analysis"),
+            source=q_data.get("source", "AI生成"),
+            year=q_data.get("year"),
+        )
+        db.add(q)
+        created.append(q)
+
+    await db.commit()
+
+    return {
+        "generated": len(created),
+        "questions": [
+            {
+                "id": q.id,
+                "type": q.type,
+                "content": q.content,
+                "answer": q.answer,
+                "analysis": q.analysis,
+            }
+            for q in created
+        ],
+    }

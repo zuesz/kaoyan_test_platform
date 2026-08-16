@@ -86,6 +86,7 @@ class SubjectSelectionBase(BaseModel):
     major_code: Optional[str] = None
     unified_exam_code: Optional[str] = None
     self_defined_exam: Optional[str] = None
+    degree_type: Optional[str] = "academic"  # academic(学硕) / professional(专硕)
 
 
 class SubjectSelectionCreate(SubjectSelectionBase):
@@ -104,6 +105,7 @@ class SubjectSelectionResponse(BaseModel):
     major_code: Optional[str] = None
     unified_exam_code: Optional[str] = None
     self_defined_exam: Optional[str] = None
+    degree_type: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

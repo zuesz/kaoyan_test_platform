@@ -4,7 +4,9 @@ import { getToken } from '../stores/authStore'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
-const api = axios.create({
+import type { AxiosInstance } from 'axios'
+
+const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   timeout: 30000,
   headers: {

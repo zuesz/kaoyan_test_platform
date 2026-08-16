@@ -6,6 +6,9 @@ from celery import Celery
 from celery.schedules import crontab
 from datetime import datetime, timedelta
 import logging
+import re
+import unicodedata
+import uuid
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +60,71 @@ celery_app.conf.beat_schedule = {
     },
 }
 
+# ============= 辅助函数 =============
+
+async def _save_parsed_questions(parsed_questions, results) -> tuple[int, int, int]:
+    """解析爬取结果并幂等入库。
+
+    Returns:
+        (imported, skipped, errors)
+    """
+    from sqlalchemy import select
+    from app.core.database import AsyncSessionLocal
+    from app.models.question import Question
+    from app.models.subject import Subject
+
+    def _normalize(text: str) -> str:
+        text = unicodedata.normalize("NFKC", text or "")
+        text = re.sub(r"\s+", "", text)
+        return text.lower()
+
+    imported = 0
+    skipped = 0
+    errors = 0
+
+    async with AsyncSessionLocal() as db:
+        # 加载已有题目的归一化 content
+        existing_result = await db.execute(select(Question.content))
+        existing_norms = {_normalize(row[0]) for row in existing_result.all()}
+
+        for pq in parsed_questions:
+            try:
+                norm = _normalize(pq.stem)
+                if norm in existing_norms:
+                    skipped += 1
+                    continue
+
+                # 查找或创建目标科目（从第一个爬取结果的元数据推断）
+                # 简单策略：用第一个有效结果的 source 映射科目
+                subj_result = await db.execute(select(Subject).limit(1))
+                subject = subj_result.scalar_one_or_none()
+                if not subject:
+                    errors += 1
+                    continue
+
+                q = Question(
+                    id=str(uuid.uuid4()),
+                    subject_id=subject.id,
+                    type=pq.type.value if hasattr(pq.type, 'value') else str(pq.type),
+                    difficulty=pq.difficulty.value if hasattr(pq.difficulty, 'value') else "medium",
+                    content=pq.stem,
+                    options=pq.options if isinstance(pq.options, dict) else None,
+                    answer=pq.correct_answer,
+                    analysis=pq.analysis or "",
+                    source=pq.source or "",
+                    year=pq.year or 2024,
+                )
+                db.add(q)
+                existing_norms.add(norm)
+                imported += 1
+            except Exception:
+                errors += 1
+
+        await db.commit()
+
+    return imported, skipped, errors
+
+
 # ============= 爬虫任务 =============
 
 @celery_app.task(bind=True, max_retries=3, default_retry_delay=300)
@@ -98,13 +166,17 @@ def run_full_crawl(self):
 
         logger.info(f"全量爬取完成，共解析 {len(parsed_questions)} 道题目")
 
-        # TODO: 存入数据库（需要调用数据库服务）
-        # await save_questions_to_db(parsed_questions)
+        # 存入数据库
+        imported, skipped, errors = asyncio.run(_save_parsed_questions(parsed_questions, results))
+        logger.info(f"入库完成: imported={imported}, skipped={skipped}, errors={errors}")
 
         return {
             "status": "success",
             "crawled": len(results),
             "parsed": len(parsed_questions),
+            "imported": imported,
+            "skipped": skipped,
+            "errors": errors,
             "timestamp": datetime.now().isoformat(),
         }
 

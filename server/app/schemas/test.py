@@ -1,6 +1,6 @@
 """Test schemas for request/response validation."""
 from pydantic import BaseModel, Field
-from typing import Optional, List, Union
+from typing import Optional, List, Union, Dict
 from datetime import datetime
 
 
@@ -11,6 +11,7 @@ class TestStartRequest(BaseModel):
     subject_ids: Optional[List[str]] = None  # 多科目
     subject_order: Optional[List[str]] = None  # 科目答题顺序
     question_count: int = Field(default=20, ge=1, le=200)
+    per_subject_question_counts: Optional[Dict[str, int]] = None  # 按科目指定题量（参考考研题型结构）
     difficulty: Optional[str] = None
     time_limit: Optional[int] = None
     shuffle: bool = True

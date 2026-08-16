@@ -34,7 +34,7 @@ async def list_subjects(
     db: AsyncSession = Depends(get_db)
 ):
     """List all subjects."""
-    query = select(Subject)
+    query = select(Subject).where(Subject.is_active == True)
     if category:
         query = query.where(Subject.category == category)
     query = query.offset(skip).limit(limit)
@@ -167,7 +167,8 @@ async def create_subject_selection(
         major_category=selection_data.major_category,
         major_code=selection_data.major_code,
         unified_exam_code=selection_data.unified_exam_code,
-        self_defined_exam=selection_data.self_defined_exam
+        self_defined_exam=selection_data.self_defined_exam,
+        degree_type=selection_data.degree_type
     )
 
     db.add(new_selection)
@@ -201,6 +202,7 @@ async def update_subject_selection(
     selection.major_code = selection_data.major_code
     selection.unified_exam_code = selection_data.unified_exam_code
     selection.self_defined_exam = selection_data.self_defined_exam
+    selection.degree_type = selection_data.degree_type
 
     await db.commit()
     await db.refresh(selection)

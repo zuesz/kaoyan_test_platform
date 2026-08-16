@@ -472,7 +472,6 @@ sequenceDiagram
     Eng->>CLI: dedup --apply --canonicalize
     CLI->>Repo: backup() -> .bak-<ts>
     CLI->>Repo: soft_delete(18) + canonicalize_enums(151)
-    Repo->>DB: BEGIN; UPDATE...; COMMIT
     end
 
     rect rgb(250,240,255)
@@ -487,6 +486,7 @@ sequenceDiagram
 ```
 
 **关键顺序约束**：
+
 1. `plan` 必须先于 `execute`，且 `--dry-run` 为默认（防 §0.2 事故）。
 2. 任何写库前必须 `backup()`。
 3. 清理脚本（阶段四）与数据变更（阶段一~三）解耦，但**冒烟必须在全部变更之后**执行一次，覆盖最终状态。
@@ -747,5 +747,4 @@ graph TD
 5. ❌ 禁止新增第三方依赖。
 6. ❌ 禁止改动 `is_active=0` 的旧科目与 `knowledge_points` 表。
 7. ❌ 禁止调用 `POST /api/v1/admin/seed-questions`（无幂等，正是 18 行重复的根因）。
-
 

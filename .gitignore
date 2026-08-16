@@ -58,6 +58,9 @@ logs/
 *.sqlite
 *.sqlite3
 
+# Uploaded user images (student solution photos) — never commit
+server/uploads/
+
 # Backup
 server_core_backup_20260805/
 *_backup*/

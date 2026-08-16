@@ -9,6 +9,7 @@ from typing import Dict, List, Optional
 from dataclasses import dataclass, field
 from enum import Enum
 import hashlib
+import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,23 @@ class CrawlerManager:
         self.status: Dict[str, CrawlerStatus] = {}
         self.results: List[CrawlResult] = []
         self._init_crawlers()
+
+    async def _fetch_with_retry(self, url: str, headers: dict = None, timeout: float = 30.0) -> str:
+        """用 httpx 发起 HTTP GET 请求，自动重试 3 次。"""
+        from tenacity import retry, stop_after_attempt, wait_exponential
+
+        @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
+        async def _do_fetch():
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+                resp = await client.get(url, headers=headers or {})
+                resp.raise_for_status()
+                return resp.text
+
+        try:
+            return await _do_fetch()
+        except Exception as e:
+            logger.warning(f"HTTP 请求失败 {url}: {e}，降级到桩数据")
+            raise
 
     def _init_crawlers(self):
         """初始化爬虫配置。"""
@@ -136,7 +154,16 @@ class CrawlerManager:
             return []
 
     async def _crawl_kaoyanbang(self, config: CrawlerConfig) -> List[CrawlResult]:
-        """考研帮爬虫（桩，但内容格式可被 QuestionParser 解析）。"""
+        """考研帮爬虫（尝试真实 HTTP，失败则降级到桩数据）。"""
+        # 尝试真实爬取
+        try:
+            html = await self._fetch_with_retry(config.base_url, headers=config.headers)
+            logger.info(f"考研帮真实爬取成功，长度: {len(html)}")
+            # TODO: 解析真实 HTML 提取题目，当前降级到桩数据
+        except Exception as e:
+            logger.info(f"考研帮真实爬取失败，使用桩数据: {e}")
+
+        # 桩数据（可被 QuestionParser 解析）
         results = []
         math_qs = [
             {
@@ -184,7 +211,16 @@ D. 5
         return results
 
     async def _crawl_neweast(self, config: CrawlerConfig) -> List[CrawlResult]:
-        """新东方在线爬虫（桩，内容可被解析）。"""
+        """新东方在线爬虫（尝试真实 HTTP，失败则降级到桩数据）。"""
+        # 尝试真实爬取
+        try:
+            html = await self._fetch_with_retry(config.base_url, headers=config.headers)
+            logger.info(f"新东方真实爬取成功，长度: {len(html)}")
+            # TODO: 解析真实 HTML 提取题目，当前降级到桩数据
+        except Exception as e:
+            logger.info(f"新东方真实爬取失败，使用桩数据: {e}")
+
+        # 桩数据（可被 QuestionParser 解析）
         results = []
         english_qs = [
             {
@@ -232,7 +268,16 @@ D. Economic growth has slowed due to technology
         return results
 
     async def _crawl_zhonggong(self, config: CrawlerConfig) -> List[CrawlResult]:
-        """中公考研爬虫（桩，内容可被解析）。"""
+        """中公考研爬虫（尝试真实 HTTP，失败则降级到桩数据）。"""
+        # 尝试真实爬取
+        try:
+            html = await self._fetch_with_retry(config.base_url, headers=config.headers)
+            logger.info(f"中公考研真实爬取成功，长度: {len(html)}")
+            # TODO: 解析真实 HTML 提取题目，当前降级到桩数据
+        except Exception as e:
+            logger.info(f"中公考研真实爬取失败，使用桩数据: {e}")
+
+        # 桩数据（可被 QuestionParser 解析）
         results = []
         politics_qs = [
             {

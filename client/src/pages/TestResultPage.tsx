@@ -69,6 +69,17 @@ interface Answer {
   max_score: number
   analysis: string
   options: { key: string; text: string }[]
+  /** 主观题专用：踩点得分详情 */
+  rubric?: RubricItem[]
+  /** 主观题专用：满分 */
+  total_points?: number
+}
+
+interface RubricItem {
+  keyword: string
+  points: number
+  description?: string
+  matched?: boolean
 }
 
 export default function TestResultPage() {
@@ -99,17 +110,38 @@ export default function TestResultPage() {
         // 逐题解析数据：答案 + 对应题目
         const answers: Answer[] = res.answers.map((a: any) => {
           const q = qmap[String(a.question_id)] || {}
+          const qType = q.type || ''
+          const isSubjective = ['blank', 'short_answer', 'essay'].includes(qType)
+          const earnedScore = isSubjective ? (a.score ?? 0) : (a.is_correct ? 1 : 0)
+          const maxScore = isSubjective ? 10 : 1
+          // 解析 rubric
+          let rubric: RubricItem[] | undefined
+          let totalPoints: number | undefined
+          try {
+            const ansObj = typeof q.answer === 'string' ? JSON.parse(q.answer) : (q.answer || {})
+            if (Array.isArray(ansObj?.rubric)) {
+              totalPoints = ansObj.total_points || ansObj.points || 10
+              rubric = (ansObj.rubric as any[]).map((kw: any) => ({
+                keyword: String(kw.keyword || ''),
+                points: Number(kw.points || 1),
+                description: String(kw.description || ''),
+                matched: false,
+              }))
+            }
+          } catch { /* ignore */ }
           return {
             question_id: a.question_id,
             stem: q.content || '',
-            type: q.type || '',
+            type: qType,
             is_correct: a.is_correct,
             your_answer: a.user_answer || '(未作答)',
             correct_answer: q.answer || '',
-            score: a.is_correct ? 1 : 0,
-            max_score: 1,
+            score: earnedScore,
+            max_score: maxScore,
             analysis: q.analysis || '',
             options: optionsToArray(q.options),
+            rubric,
+            total_points: totalPoints,
           }
         })
         
@@ -439,11 +471,19 @@ export default function TestResultPage() {
                         size="small"
                         variant="outlined"
                       />
-                      <Chip 
-                        label={answer.is_correct ? '正确' : '错误'}
-                        size="small"
-                        color={answer.is_correct ? 'success' : 'error'}
-                      />
+                      {['blank', 'short_answer', 'essay'].includes(answer.type) ? (
+                        <Chip
+                          label={`${answer.score}/${answer.total_points || answer.max_score}`}
+                          size="small"
+                          color={answer.score >= (answer.total_points || answer.max_score) * 0.6 ? 'success' : 'error'}
+                        />
+                      ) : (
+                        <Chip
+                          label={answer.is_correct ? '\u6b63\u786e' : '\u9519\u8bef'}
+                          size="small"
+                          color={answer.is_correct ? 'success' : 'error'}
+                        />
+                      )}
                     </Box>
                   </AccordionSummary>
                   <AccordionDetails>
@@ -466,6 +506,40 @@ export default function TestResultPage() {
                           </Paper>
                         ))}
                       </Box>
+                    )}
+                    {['blank', 'short_answer', 'essay'].includes(answer.type) && answer.rubric && (
+                      <Alert
+                        severity={answer.score >= (answer.total_points || answer.max_score) * 0.6 ? 'success' : 'warning'}
+                        sx={{ mt: 1 }}
+                      >
+                        <Typography variant="body2" fontWeight="bold" sx={{ mb: 1 }}>
+                          \u8e0d\u70b9\u7ed9\u5206\uff1a{" "}
+                          <Typography
+                            component="span"
+                            color={answer.score >= (answer.total_points || answer.max_score) * 0.6 ? 'success.dark' : 'error.dark'}
+                            fontWeight="bold"
+                            fontSize="1.1em"
+                          >
+                            {answer.score}
+                          </Typography>
+                          {" / "}
+                          {answer.total_points || answer.max_score}
+                        </Typography>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                          {(answer.rubric || []).map((item, ki) => (
+                            <Chip
+                              key={ki}
+                              label={`${item.keyword} (${item.points}\u5206)`}
+                              size="small"
+                              variant="outlined"
+                              sx={{ fontSize: '0.72rem' }}
+                            />
+                          ))}
+                        </Box>
+                        <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
+                          \u2713 \u8e0d\u70b9\u7ed9\u5206\u00b7\u5f97\u5206\u7387\u2265 60% \u5373\u89c4\u5b8c\u6210\u9898\u6b63\u786e\u3002
+                        </Typography>
+                      </Alert>
                     )}
                     <Grid container spacing={2}>
                       <Grid item xs={12} sm={6}>

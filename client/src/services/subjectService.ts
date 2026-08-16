@@ -16,6 +16,7 @@ export interface SubjectSelection {
   math_type: 'math_1' | 'math_2' | 'math_3' | 'no_math'
   major_category: string
   unified_exam_code: string | null
+  degree_type?: 'academic' | 'professional'   // 学硕 / 专硕
   subjects: Subject[]
   total_score: number
 }

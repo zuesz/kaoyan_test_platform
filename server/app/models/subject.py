@@ -82,6 +82,7 @@ class SubjectSelection(Base):
     major_code = Column(String(50), nullable=True)
     unified_exam_code = Column(String(50), nullable=True)
     self_defined_exam = Column(String(50), nullable=True)
+    degree_type = Column(String(20), default='academic', nullable=True)  # academic(学硕) / professional(专硕)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 

@@ -6,6 +6,7 @@ import {
   Alert, Divider, List, ListItem, ListItemIcon, ListItemText,
   CircularProgress, Checkbox, FormControlLabel, IconButton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions, Chip, Stack,
+  ToggleButton, ToggleButtonGroup,
 } from '@mui/material'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
@@ -88,22 +89,31 @@ interface MajorConfig {
   value: string
   label: string
   subLabel: string
-  mathDefault: string       // 默认数学选项
+  mathDefault: string       // 默认数学选项（math_1/math_2/math_3/no_math）
   showSpecialized: boolean
 }
 
+// 专业 → 数学 / 英语 联动映射（依据考研统考科目设置）
+//   数学: 计算机/电气/机械/土木/物理等 → 数一；化工/材料/环境/轻工/农业工程等 → 数二；经济/管理 → 数三；其余不考
+//   英语: 默认英语（一）（学硕）；专硕通常以英语（二）为主，下方可手动切换
 const MAJOR_CONFIGS: MajorConfig[] = [
-  { value: 'cs',          label: '08 工学',        subLabel: '计算机类',          mathDefault: 'math_1', showSpecialized: true },
-  { value: 'ee',          label: '08 工学',        subLabel: '电气/电子类',       mathDefault: 'math_1', showSpecialized: false },
-  { value: 'me',          label: '08 工学',        subLabel: '机械/土木类',       mathDefault: 'math_1', showSpecialized: false },
-  { value: 'physics',     label: '07 理学',        subLabel: '物理学',            mathDefault: 'math_1', showSpecialized: true },
-  { value: 'economics',   label: '02 经济学',      subLabel: '',                 mathDefault: 'math_3', showSpecialized: true },
-  { value: 'management',  label: '12 管理学',      subLabel: '',                 mathDefault: 'math_3', showSpecialized: true },
-  { value: 'law',         label: '03 法学',         subLabel: '',                 mathDefault: 'no_math', showSpecialized: false },
-  { value: 'medicine',    label: '10 医学',         subLabel: '',                 mathDefault: 'no_math', showSpecialized: false },
-  { value: 'education',   label: '04 教育学',      subLabel: '',                 mathDefault: 'no_math', showSpecialized: false },
-  { value: 'literature',  label: '05 文学',         subLabel: '',                 mathDefault: 'no_math', showSpecialized: false },
-  { value: 'other',       label: '其他专业',        subLabel: '',                 mathDefault: 'no_math', showSpecialized: false },
+  { value: 'cs',          label: '08 工学', subLabel: '计算机类',            mathDefault: 'math_1', showSpecialized: true },
+  { value: 'ee',          label: '08 工学', subLabel: '电气/电子/信息类',     mathDefault: 'math_1', showSpecialized: false },
+  { value: 'me',          label: '08 工学', subLabel: '机械/土木/力学/航天类', mathDefault: 'math_1', showSpecialized: false },
+  { value: 'chem_mat',    label: '08 工学', subLabel: '化工/材料/环境/轻工/纺织/食品类', mathDefault: 'math_2', showSpecialized: false },
+  { value: 'agri_eng',    label: '09 农学', subLabel: '农业工程/林业工程',     mathDefault: 'math_2', showSpecialized: false },
+  { value: 'physics',     label: '07 理学', subLabel: '物理学/数学/力学/统计', mathDefault: 'math_1', showSpecialized: true },
+  { value: 'sci_other',   label: '07 理学', subLabel: '化学/生物/地理/生态等', mathDefault: 'no_math', showSpecialized: false },
+  { value: 'economics',   label: '02 经济学', subLabel: '',                  mathDefault: 'math_3', showSpecialized: true },
+  { value: 'management',  label: '12 管理学', subLabel: '',                  mathDefault: 'math_3', showSpecialized: true },
+  { value: 'law',         label: '03 法学', subLabel: '',                    mathDefault: 'no_math', showSpecialized: false },
+  { value: 'medicine',    label: '10 医学', subLabel: '',                    mathDefault: 'no_math', showSpecialized: false },
+  { value: 'education',   label: '04 教育学', subLabel: '',                  mathDefault: 'no_math', showSpecialized: false },
+  { value: 'literature',  label: '05 文学', subLabel: '',                    mathDefault: 'no_math', showSpecialized: false },
+  { value: 'history',     label: '06 历史学', subLabel: '',                  mathDefault: 'no_math', showSpecialized: false },
+  { value: 'art',         label: '13 艺术学', subLabel: '',                  mathDefault: 'no_math', showSpecialized: false },
+  { value: 'philosophy',  label: '01 哲学', subLabel: '',                    mathDefault: 'no_math', showSpecialized: false },
+  { value: 'other',       label: '其他专业', subLabel: '',                    mathDefault: 'no_math', showSpecialized: false },
 ]
 
 // ─── 已选科目 ─────────────────────────────────────────────────────
@@ -124,6 +134,8 @@ export default function SubjectsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set(['politics', 'english_1']))
   const [englishType, setEnglishType] = useState('english_1')
   const [mathType, setMathType] = useState('math_1')
+  // 学位类型：academic(学硕) / professional(专硕) —— 驱动英语（一）/（二）联动
+  const [degreeType, setDegreeType] = useState<'academic' | 'professional'>('academic')
 
   // 日志面板
   const [debugOpen, setDebugOpen] = useState(false)
@@ -147,6 +159,7 @@ export default function SubjectsPage() {
         setMajorCategory(p.major_category || '')
         setEnglishType(p.english_type || 'english_1')
         setMathType(p.math_type || 'math_1')
+        setDegreeType(p.degree_type || 'academic')
         // 重建 selectedIds
         const ids = new Set<string>(['politics'])
         if (p.english_type) ids.add(p.english_type)
@@ -174,16 +187,36 @@ export default function SubjectsPage() {
       })
   }, [])
 
-  // ── 切换专业 → 重置专业课勾选状态 ────────────────────────────
+  // ── 切换专业 → 联动重置数学 / 专业课（英语由学位类型驱动，保持不变）──────────
   const handleMajorChange = (val: string) => {
     logger.info('SubjectsPage', '切换专业类型', { from: majorCategory, to: val })
     setMajorCategory(val)
-    const mathDefault = MAJOR_CONFIGS.find(m => m.value === val)?.mathDefault ?? 'math_1'
+    const mc = MAJOR_CONFIGS.find(m => m.value === val)
+    const mathDefault = mc?.mathDefault ?? 'math_1'
     setMathType(mathDefault)
+    // 英语依据当前学位类型（学硕→英一 / 专硕→英二），专业切换不改变英语选择
     const newIds = new Set<string>(['politics', englishType])
     if (mathDefault !== 'no_math') newIds.add(mathDefault)
     setSelectedIds(newIds)
-    logger.info('SubjectsPage', '专业切换后重置选择', { major: val, mathDefault, selectedIds: Array.from(newIds) })
+    logger.info('SubjectsPage', '专业切换后联动重置', { major: val, mathDefault, englishType, selectedIds: Array.from(newIds) })
+  }
+
+  // ── 切换学位类型（学硕/专硕）→ 联动重置英语（一）/（二）──────────
+  const handleDegreeChange = (_e: React.MouseEvent<{}>, val: 'academic' | 'professional' | null) => {
+    if (!val) return
+    logger.info('SubjectsPage', '切换学位类型', { from: degreeType, to: val })
+    setDegreeType(val)
+    const eng = val === 'academic' ? 'english_1' : 'english_2'
+    setEnglishType(eng)
+    setSelectedIds(ids => {
+      const s = new Set(ids)
+      // 移除旧的英语项，加入新的英语项
+      s.delete('english_1')
+      s.delete('english_2')
+      s.add(eng)
+      return s
+    })
+    logger.info('SubjectsPage', '学位切换后英语联动', { degree: val, english: eng })
   }
 
   // ── 勾选/取消科目 ─────────────────────────────────────────────
@@ -248,12 +281,14 @@ export default function SubjectsPage() {
         major_code: '',
         unified_exam_code: [...specializedOptions.filter(o => selectedIds.has(o.id)).map(o => o.id)].join(','),
         self_defined_exam: '',
+        degree_type: degreeType,
       }
       await saveSubjectSelection(payload as any)
       localStorage.setItem('kaoyan_subject_selection', JSON.stringify({
         major_category: majorCategory,
         english_type: englishType,
         math_type: mathType,
+        degree_type: degreeType,
         unified_exam_code: payload.unified_exam_code,
       }))
       setSuccess(true)
@@ -270,6 +305,7 @@ export default function SubjectsPage() {
       major_category: majorCategory,
       english_type: englishType,
       math_type: mathType,
+      degree_type: degreeType,
       unified_exam_code: [...specializedOptions.filter(o => selectedIds.has(o.id)).map(o => o.id)].join(','),
     }))
     navigate('/practice')
@@ -354,6 +390,35 @@ export default function SubjectsPage() {
                 ))}
               </Select>
             </FormControl>
+
+            {/* 学硕 / 专硕 切换 —— 驱动英语（一）/（二）联动 */}
+            <Box sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>报考类型</Typography>
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                value={degreeType}
+                onChange={handleDegreeChange}
+                aria-label="报考类型（学硕/专硕）"
+              >
+                <ToggleButton value="academic">学硕（学术学位）</ToggleButton>
+                <ToggleButton value="professional">专硕（专业学位）</ToggleButton>
+              </ToggleButtonGroup>
+            </Box>
+
+            {majorCategory && (() => {
+              const mc = MAJOR_CONFIGS.find(m => m.value === majorCategory)
+              if (!mc) return null
+              const mathLabel = MATH_OPTS.find(o => o.id === mc.mathDefault)?.label ?? '不考数学'
+              const engLabel = degreeType === 'academic' ? '英语（一）' : '英语（二）'
+              const degreeLabel = degreeType === 'academic' ? '学硕' : '专硕'
+              return (
+                <Alert severity="info" sx={{ mt: 2 }}>
+                  已根据「{mc.subLabel ? `${mc.label} > ${mc.subLabel}` : mc.label}」自动匹配：
+                  <b>数学 {mathLabel}</b>；英语依据「{degreeLabel}」为 <b>{engLabel}</b>，可按需手动调整。
+                </Alert>
+              )
+            })()}
           </Paper>
 
           {/* ② 选择要测试的科目（专业选完后显示） */}

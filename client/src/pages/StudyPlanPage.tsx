@@ -19,7 +19,6 @@ import {
   ListItem,
   ListItemIcon,
   ListItemText,
-  ListItemSecondaryAction,
   Checkbox,
   LinearProgress,
   Divider,
@@ -47,7 +46,6 @@ import {
   DailyTask,
   PlanPhase,
   TaskType,
-  GeneratePlanParams,
   generatePlan,
   getActivePlan,
   getWeakPoints,
@@ -55,7 +53,6 @@ import {
   PHASE_CONFIG,
   TASK_TYPE_CONFIG,
 } from '../services/studyPlanService'
-import { getSubjects, Subject } from '../services/subjectService'
 
 function addDays(iso: string, days: number): string {
   const d = new Date(iso + 'T00:00:00')
@@ -63,13 +60,19 @@ function addDays(iso: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+// 根据行动等级标签返回对应的配色（用于薄弱点卡片的「需加强/需熟悉」标识）
+function actionColor(label?: string): { bg: string; fg: string } {
+  if (label && label.includes('重点加强')) return { bg: '#FFEBEE', fg: '#C62828' }
+  if (label && label.includes('系统加强')) return { bg: '#FFF3E0', fg: '#EF6C00' }
+  if (label && label.includes('熟悉')) return { bg: '#E3F2FD', fg: '#1565C0' }
+  return { bg: '#ECEFF1', fg: '#455A64' }
+}
+
 export default function StudyPlanPage() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
   const [plan, setPlan] = useState<StudyPlan | null>(null)
   const [weakPoints, setWeakPoints] = useState<WeakPoint[]>([])
-  const [subjects, setSubjects] = useState<Subject[]>([])
-  const [selectedSubject, setSelectedSubject] = useState<string>('')
   const [selectedPhase, setSelectedPhase] = useState<PlanPhase>('basic')
   const [dailyHours, setDailyHours] = useState<number>(3)
   const [targetScore, setTargetScore] = useState<number>(120)
@@ -97,29 +100,15 @@ export default function StudyPlanPage() {
 
   const handleOpenGenerate = async () => {
     setGenerateDialog(true)
-    if (subjects.length === 0) {
-      try {
-        const list = await getSubjects()
-        setSubjects(list || [])
-        if (list && list.length > 0) setSelectedSubject(list[0].id)
-      } catch {
-        /* 忽略，用户仍可手动选择 */
-      }
-    }
   }
 
   const handleGeneratePlan = async () => {
-    if (!selectedSubject) {
-      setError('请先选择科目')
-      return
-    }
     setGenerating(true)
     setError(null)
     try {
       const start = new Date().toISOString().slice(0, 10)
       const totalDays = PHASE_CONFIG[selectedPhase].days
-      const params: GeneratePlanParams = {
-        subject_id: selectedSubject,
+      const params = {
         start_date: start,
         end_date: addDays(start, totalDays - 1),
         phase: selectedPhase,
@@ -128,7 +117,6 @@ export default function StudyPlanPage() {
       }
       const created = await generatePlan(params)
       setPlan(created)
-      // 生成响应已携带 weak_points
       if (created.weak_points && created.weak_points.length > 0) {
         setWeakPoints(created.weak_points)
       } else {
@@ -268,18 +256,38 @@ export default function StudyPlanPage() {
                   </Typography>
                 ) : (
                   <Grid container spacing={2}>
-                    {weakPoints.map((wp, index) => (
-                      <Grid item xs={12} sm={4} key={wp.kp_id}>
+                    {weakPoints.map((wp, index) => {
+                      const ac = actionColor(wp.action_label)
+                      return (
+                      <Grid item xs={12} sm={4} key={wp.kp_id || index}>
                         <Paper variant="outlined" sx={{ p: 2, textAlign: 'center' }}>
                           <Chip label={`#${index + 1}`} size="small" color="error" sx={{ mb: 1 }} />
                           <Typography variant="subtitle1" fontWeight="bold">{wp.kp_name}</Typography>
-                          <Typography variant="h6" color="error.main">
+                          <Chip
+                            label={wp.action_label || '需巩固'}
+                            size="small"
+                            sx={{ mt: 0.5, bgcolor: ac.bg, color: ac.fg, fontWeight: 'bold' }}
+                          />
+                          <Typography variant="h6" color="error.main" sx={{ mt: 0.5 }}>
                             {(wp.accuracy * 100).toFixed(0)}%
                           </Typography>
                           <Typography variant="caption" color="text.secondary">正确率</Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
+                            {wp.diagnosis}
+                          </Typography>
+                          {wp.recommendation && (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ mt: 1, display: 'block', textAlign: 'left', lineHeight: 1.5 }}
+                            >
+                              📌 {wp.recommendation}
+                            </Typography>
+                          )}
                         </Paper>
                       </Grid>
-                    ))}
+                      )
+                    })}
                   </Grid>
                 )}
               </CardContent>
@@ -439,21 +447,8 @@ export default function StudyPlanPage() {
         <DialogTitle>生成新的学习计划</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            基于你的测试结果，生成个性化复习方案（若无测试记录，将按大纲重点安排）。
+            基于你的测试结果，生成个性化复习方案（科目自动确定：优先延续当前计划，否则依据测试最多的科目）。
           </Typography>
-
-          <FormControl fullWidth sx={{ mb: 2 }}>
-            <InputLabel>科目</InputLabel>
-            <Select
-              value={selectedSubject}
-              label="科目"
-              onChange={(e) => setSelectedSubject(e.target.value)}
-            >
-              {subjects.map((s) => (
-                <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
 
           <FormControl fullWidth sx={{ mb: 2 }}>
             <InputLabel>复习阶段</InputLabel>

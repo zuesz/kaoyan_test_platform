@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Container, Box, Typography, Paper, Grid, Button,
   Card, CardContent, CardActionArea, FormControl, InputLabel, Select, MenuItem,
-  Alert, CircularProgress, Chip, Divider,
+  Alert, CircularProgress, Chip, Divider, Checkbox, FormControlLabel, ListItemText,
   Stack, Stepper, Step, StepLabel,
 } from '@mui/material'
 import {
@@ -16,7 +16,6 @@ import {
 } from '@mui/icons-material'
 import { getSubjects, getQuestionCount, Subject } from '../services/subjectService'
 import { startTest, getSessionDetail } from '../services/testService'
-import { useAuthStore } from '../stores/authStore'
 
 // ── 常量定义 ──────────────────────────────────────────────
 const MAJOR_CATEGORIES = [
@@ -28,22 +27,54 @@ const MAJOR_CATEGORIES = [
 
 // 各专业类型 → 对应的专业课列表（subjectId 从后端 getSubjects 获取后再匹配）
 // 显示用，专业课卡片列表在 Step1 动态展示
-const MAJOR_SPECIALIZED_LABELS: Record<string, { label: string; desc: string }[]> = {
+const MAJOR_SPECIALIZED: Record<string, { code: string; label: string; desc: string }[]> = {
   engineering: [
-    { label: '计算机408', desc: '统考，覆盖数据结构/计组/OS/计网' },
+    { code: 'computer_408', label: '计算机408', desc: '统考，覆盖数据结构/计组/OS/计网' },
   ],
   business: [
-    { label: '经济类联考(396)', desc: '396数学+逻辑+写作，含微积分/逻辑/论证有效性' },
-    { label: '管理类联考(199)', desc: '199初等数学+逻辑+写作，不考高数' },
-    { label: '431金融学综合', desc: '货币金融/公司金融/国际金融' },
+    { code: '396', label: '经济类联考(396)', desc: '396数学+逻辑+写作，含微积分/逻辑/论证有效性' },
+    { code: '199', label: '管理类联考(199)', desc: '199初等数学+逻辑+写作，不考高数' },
+    { code: '431', label: '431金融学综合', desc: '货币金融/公司金融/国际金融' },
   ],
   liberal: [
-    { label: '法学基础', desc: '宪法/民法/刑法/知识产权/诉讼法基础' },
+    { code: 'law_base', label: '法学基础', desc: '宪法/民法/刑法/知识产权/诉讼法基础' },
   ],
   other: [
-    { label: '经济类联考(396)', desc: '396数学+逻辑+写作' },
-    { label: '管理类联考(199)', desc: '199初等数学+逻辑+写作' },
+    { code: '396', label: '经济类联考(396)', desc: '396数学+逻辑+写作' },
+    { code: '199', label: '管理类联考(199)', desc: '199初等数学+逻辑+写作' },
   ],
+}
+
+// ── 考研题型结构模板（每科题量 / 题型，参考真实考研真题）──────────
+interface KaoYanTypeSpec { name: string; count: number }
+interface KaoYanPlan { total: number; types: KaoYanTypeSpec[]; note?: string }
+
+const KAOYAN_PLANS: Record<string, KaoYanPlan> = {
+  political_2024: { total: 38, types: [{ name: '单选', count: 16 }, { name: '多选', count: 17 }, { name: '分析题', count: 5 }] },
+  english_1:      { total: 48, types: [{ name: '完形', count: 20 }, { name: '阅读', count: 20 }, { name: '新题型', count: 5 }, { name: '翻译', count: 1 }, { name: '写作', count: 2 }] },
+  english_2:      { total: 48, types: [{ name: '完形', count: 20 }, { name: '阅读', count: 20 }, { name: '新题型', count: 5 }, { name: '翻译', count: 1 }, { name: '写作', count: 2 }] },
+  math_1:         { total: 22, types: [{ name: '选择题', count: 10 }, { name: '填空题', count: 6 }, { name: '解答题', count: 6 }] },
+  math_2:         { total: 22, types: [{ name: '选择题', count: 10 }, { name: '填空题', count: 6 }, { name: '解答题', count: 6 }] },
+  math_3:         { total: 22, types: [{ name: '选择题', count: 10 }, { name: '填空题', count: 6 }, { name: '解答题', count: 6 }] },
+  computer_408:   { total: 47, types: [{ name: '单项选择题', count: 40 }, { name: '综合应用题', count: 7 }] },
+  '396':          { total: 57, types: [{ name: '数学', count: 35 }, { name: '逻辑', count: 20 }, { name: '写作', count: 2 }] },
+  '199':          { total: 57, types: [{ name: '数学', count: 25 }, { name: '逻辑', count: 30 }, { name: '写作', count: 2 }] },
+  '431':          { total: 38, types: [{ name: '选择题', count: 30 }, { name: '计算/论述', count: 8 }] },
+  law_base:       { total: 40, types: [{ name: '选择题', count: 20 }, { name: '简答', count: 10 }, { name: '论述/案例', count: 10 }] },
+}
+const KAOYAN_FALLBACK: KaoYanPlan = { total: 40, types: [{ name: '选择题', count: 25 }, { name: '简答/论述', count: 15 }] }
+
+function getKaoyanPlan(subject: Subject | undefined): KaoYanPlan {
+  if (subject?.code && KAOYAN_PLANS[subject.code]) return KAOYAN_PLANS[subject.code]
+  if (subject?.category === 'political') return KAOYAN_PLANS.political_2024
+  if (subject?.category === 'english')   return KAOYAN_PLANS.english_1
+  if (subject?.category === 'math')      return KAOYAN_PLANS.math_1
+  return KAOYAN_FALLBACK
+}
+
+// 单科实际抽取题量（受题库可用量约束，参考历年考研真题题量）
+function planCountForSubject(subject: Subject, available: number): number {
+  return Math.min(getKaoyanPlan(subject).total, available)
 }
 
 // ── 辅助函数 ──────────────────────────────────────────────
@@ -53,26 +84,26 @@ function buildSubjectOrder(
   englishType: string,
   mathOn: boolean,
   mathType: string,
-  selectedSpecialized: string[],
+  selectedSpecialized: string,
   subjectMap: Record<string, Subject>,
 ): string[] {
   const order: string[] = []
   // 政治固定（后端 /subjects 返回 category 为小写 political/english/math/specialized）
   const pol = Object.values(subjectMap).find(s => s.category === 'political')
   if (pol) order.push(pol.id)
-  // 英语
+  // 英语（按所选版本 englishType 精确匹配 code）
   if (englishOn) {
-    const eng = Object.values(subjectMap).find(s => s.category === 'english')
+    const eng = Object.values(subjectMap).find(s => s.code === englishType)
     if (eng) order.push(eng.id)
   }
-  // 数学
+  // 数学（按所选版本 mathType 精确匹配 code）
   if (mathOn) {
-    const math = Object.values(subjectMap).find(s => s.category === 'math')
+    const math = Object.values(subjectMap).find(s => s.code === mathType)
     if (math) order.push(math.id)
   }
-  // 专业课
-  for (const id of selectedSpecialized) {
-    if (!order.includes(id)) order.push(id)
+  // 专业课（单选，仅一科）
+  if (selectedSpecialized && !order.includes(selectedSpecialized)) {
+    order.push(selectedSpecialized)
   }
   return order
 }
@@ -80,20 +111,19 @@ function buildSubjectOrder(
 function buildSelectedIds(
   englishOn: boolean,
   mathOn: boolean,
-  selectedSpecialized: string[],
+  selectedSpecialized: string,
 ): string[] {
     const ids: string[] = []
     // 政治始终参与（后端会话会用它）
     if (englishOn) ids.push('english')
     if (mathOn) ids.push('math')
-    for (const id of selectedSpecialized) ids.push(id)
+    if (selectedSpecialized) ids.push(selectedSpecialized)
     return ids
   }
 
 // ── 主组件 ──────────────────────────────────────────────
 export default function GuestHomePage() {
   const navigate = useNavigate()
-  const isLoggedIn = useAuthStore(s => s.isAuthenticated)
 
   // 全局状态
   const [step, setStep] = useState(0)
@@ -110,14 +140,13 @@ export default function GuestHomePage() {
   const [englishType, setEnglishType] = useState<'english_1' | 'english_2'>('english_1')
   const [mathOn, setMathOn] = useState(true)
   const [mathType, setMathType] = useState<'math_1' | 'math_2' | 'math_3'>('math_1')
-  const [selectedSpecialized, setSelectedSpecialized] = useState<string[]>([])
+  const [selectedSpecialized, setSelectedSpecialized] = useState<string>('')
 
   // Step 2: 排序
   const [subjectOrder, setSubjectOrder] = useState<string[]>([])
 
   // Step 3: 配置
-  const [testMode, setTestMode] = useState<'PRACTICE' | 'MOCK_EXAM'>('PRACTICE')
-  const [questionCount, setQuestionCount] = useState(10)
+  const [testMode] = useState<'MOCK_EXAM'>('MOCK_EXAM')
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
 
@@ -162,20 +191,20 @@ export default function GuestHomePage() {
 
   // Step 初始化：专业确定时自动勾选推荐的公共课和专业课
   useEffect(() => {
-    if ((step === 1 || step === 2) && majorCategory && subjects.length > 0) {
+    if (majorCategory && subjects.length > 0) {
       setEnglishOn(true)
       // 数学仅工程类/经管类默认开启；文科/其他默认关闭
       setMathOn(majorCategory === 'engineering' || majorCategory === 'business')
       // 工程默认数学一，经管默认数学三
       setMathType(majorCategory === 'business' ? 'math_3' : 'math_1')
-      // 自动勾选专业课推荐
-      const recs = (MAJOR_SPECIALIZED_LABELS[majorCategory] || []).map(l => {
-        const found = Object.values(subjectMap).find(s => s.name === l.label)
+      // 自动勾选专业课推荐（单选：取第一门有题库的）
+      const recs = (MAJOR_SPECIALIZED[majorCategory] || []).map(sp => {
+        const found = Object.values(subjectMap).find(s => s.code === sp.code)
         return found ? found.id : null
       }).filter(Boolean) as string[]
-      setSelectedSpecialized(recs)
+      setSelectedSpecialized(recs[0] || '')
     }
-  }, [step, majorCategory, subjects.length])
+  }, [majorCategory, subjects.length])
 
   // 更新 subject_order（联动 majorCategory / english / math / specialized 变化）
   useEffect(() => {
@@ -186,15 +215,9 @@ export default function GuestHomePage() {
       )
       setSubjectOrder(order)
     }
-  }, [step, majorCategory, englishOn, mathOn, selectedSpecialized, subjectMap])
+  }, [step, majorCategory, englishOn, mathOn, englishType, mathType, selectedSpecialized, subjectMap])
 
   // ── 工具函数 ──────────────────────────────────────────
-  const toggleSpecialized = (id: string) => {
-    setSelectedSpecialized(prev =>
-      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
-    )
-  }
-
   const moveSubject = (id: string, direction: 'up' | 'down') => {
     setSubjectOrder(prev => {
       const idx = prev.indexOf(id)
@@ -213,19 +236,19 @@ export default function GuestHomePage() {
     // 政治始终参与（固定勾选）；后端 /subjects 返回 category 为小写
     const pol = Object.values(subjectMap).find(s => s.category === 'political')
     if (pol) ids.push(pol.id)
-    // 英语
+    // 英语（按所选版本 englishType 精确匹配 code）
     if (englishOn) {
-      const eng = Object.values(subjectMap).find(s => s.category === 'english')
+      const eng = Object.values(subjectMap).find(s => s.code === englishType)
       if (eng) ids.push(eng.id)
     }
-    // 数学
+    // 数学（按所选版本 mathType 精确匹配 code）
     if (mathOn) {
-      const math = Object.values(subjectMap).find(s => s.category === 'math')
+      const math = Object.values(subjectMap).find(s => s.code === mathType)
       if (math) ids.push(math.id)
     }
-    // 专业课
-    for (const id of selectedSpecialized) {
-      if (!ids.includes(id)) ids.push(id)
+    // 专业课（单选，仅一科）
+    if (selectedSpecialized && !ids.includes(selectedSpecialized)) {
+      ids.push(selectedSpecialized)
     }
     return ids
   }
@@ -236,11 +259,17 @@ export default function GuestHomePage() {
     setStarting(true)
     setStartError(null)
     try {
+      const perSubjectCounts: Record<string, number> = {}
+      for (const id of activeIds) {
+        const sub = subjectMap[id]
+        const avail = subjectCountMap[id] || 0
+        perSubjectCounts[id] = sub ? planCountForSubject(sub, avail) : 0
+      }
       const session = await startTest({
         mode: testMode,
         subject_ids: activeIds,
         subject_order: subjectOrder.length > 0 ? subjectOrder : activeIds,
-        question_count: questionCount,
+        per_subject_question_counts: perSubjectCounts,
         shuffle: true,
       })
       const detail = await getSessionDetail(session.id)
@@ -262,25 +291,25 @@ export default function GuestHomePage() {
     }
   }
 
-  const handleLoginRedirect = () => navigate('/login')
-
   // ─── 摘要计算 ──────────────────────────────────────────
   const orderedSubjects = subjectOrder
     .map(id => subjectMap[id])
     .filter(Boolean) as Subject[]
 
-  const totalQuestions = subjectOrder.reduce((sum, id) => sum + (subjectCountMap[id] || 0), 0)
+  const totalQuestions = subjectOrder.reduce((sum, id) => {
+    const sub = subjectMap[id]
+    return sum + (sub ? planCountForSubject(sub, subjectCountMap[id] || 0) : 0)
+  }, 0)
 
   // 专业课列表：从后端拉到的科目中，按名称匹配 MAJOR_SPECIALIZED_LABELS
   const specializedSubjects: { label: string; desc: string; subjectId: string }[] = []
   if (majorCategory) {
-    const labels = MAJOR_SPECIALIZED_LABELS[majorCategory] || []
-    for (const { label, desc } of labels) {
-      const found = Object.values(subjectMap).find(s => s.name === label)
+    for (const sp of (MAJOR_SPECIALIZED[majorCategory] || [])) {
+      const found = Object.values(subjectMap).find(s => s.code === sp.code)
       if (found) {
         const count = subjectCountMap[found.id] || 0
         if (count > 0) { // 只显示有题目的
-          specializedSubjects.push({ label, desc, subjectId: found.id })
+          specializedSubjects.push({ label: sp.label, desc: sp.desc, subjectId: found.id })
         }
       }
     }
@@ -303,16 +332,7 @@ export default function GuestHomePage() {
               <Typography variant="h5" fontWeight="bold">📝 考研全科刷题平台</Typography>
               <Typography variant="body2" sx={{ opacity: 0.85 }}>无需登录，随时开始</Typography>
             </Box>
-            {isLoggedIn ? (
-              <Button color="inherit" startIcon={<StatsIcon />} onClick={() => navigate('/dashboard')} sx={{ fontWeight: 'bold' }}>
-                进入学习后台
-              </Button>
-            ) : (
-              <Button color="secondary" variant="contained" startIcon={<LoginIcon />}
-                onClick={handleLoginRedirect} sx={{ fontWeight: 'bold', bgcolor: 'rgba(255,255,255,0.2)' }}>
-                登录 / 注册
-              </Button>
-            )}
+            {/* 已去除登录/注册入口，游客直接开始 */}
           </Box>
         </Container>
       </Box>
@@ -433,7 +453,7 @@ export default function GuestHomePage() {
                     </Box>
                     {englishOn && (
                       <Typography variant="caption" color="text.secondary">
-                        {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'english')?.id || ''] || 0} 题可用
+                        {subjectCountMap[Object.values(subjectMap).find(s => s.code === englishType)?.id || ''] || 0} 题可用
                       </Typography>
                     )}
                   </Paper>
@@ -485,7 +505,7 @@ export default function GuestHomePage() {
                       </Box>
                       {mathOn && (
                         <Typography variant="caption" color="text.secondary">
-                          {subjectCountMap[Object.values(subjectMap).find(s => s.category === 'math')?.id || ''] || 0} 题可用
+                          {subjectCountMap[Object.values(subjectMap).find(s => s.code === mathType)?.id || ''] || 0} 题可用
                         </Typography>
                       )}
                     </Paper>
@@ -503,58 +523,34 @@ export default function GuestHomePage() {
                     </Paper>
                   )}
 
-                  {/* 专业课（联动列表，根据 majorCategory 显示） */}
-                  {specializedSubjects.length > 0 && (
-                    <Paper sx={{ p: 2 }}>
-                      <Divider sx={{ mb: 2 }}>
-                        <Chip label="专业课" size="small" color="secondary" variant="outlined" />
-                      </Divider>
-                      <Stack spacing={1}>
-                        {specializedSubjects.map(sp => {
-                          const count = subjectCountMap[sp.subjectId] || 0
-                          const checked = selectedSpecialized.includes(sp.subjectId)
-                          return (
-                            <Box
-                              key={sp.subjectId}
-                              onClick={() => toggleSpecialized(sp.subjectId)}
-                              sx={{
-                                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                                p: 1.5, borderRadius: 1, cursor: 'pointer',
-                                border: checked ? '2px solid' : '1px solid',
-                                borderColor: checked ? 'secondary.main' : 'divider',
-                                bgcolor: checked ? 'secondary.50' : 'transparent',
-                                transition: 'all 0.15s',
-                              }}
-                            >
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                                <Box sx={{
-                                  width: 20, height: 20, borderRadius: '4px',
-                                  bgcolor: checked ? 'secondary.main' : 'transparent',
-                                  border: '2px solid',
-                                  borderColor: checked ? 'secondary.main' : 'grey.400',
-                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                }}>
-                                  {checked && <CheckIcon sx={{ color: 'white', fontSize: 14 }} />}
-                                </Box>
-                                <Box>
-                                  <Typography fontWeight={checked ? 'bold' : 'normal'}>{sp.label}</Typography>
-                                  <Typography variant="caption" color="text.secondary">{sp.desc}</Typography>
-                                </Box>
-                              </Box>
-                              <Typography variant="caption" color={count > 0 ? 'text.primary' : 'text.disabled'}>
-                                {count > 0 ? `${count} 题` : '暂无题目'}
-                              </Typography>
-                            </Box>
-                          )
-                        })}
-                        {specializedSubjects.length === 0 && (
-                          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 2 }}>
-                            暂无题库可选专业课
-                          </Typography>
-                        )}
-                      </Stack>
-                    </Paper>
-                  )}
+                  {/* 专业课（下拉单选，只能选一科进行测试） */}
+                  <FormControl fullWidth sx={{ mt: 1 }}>
+                    <Select
+                      displayEmpty
+                      value={selectedSpecialized}
+                      onChange={(e) => setSelectedSpecialized(e.target.value as string)}
+                      renderValue={(selected: string) =>
+                        !selected
+                          ? '请选择专业课（仅选一科）'
+                          : (specializedSubjects.find(sp => sp.subjectId === selected)?.label || '请选择专业课')
+                      }
+                    >
+                      {specializedSubjects.map(sp => {
+                        const count = subjectCountMap[sp.subjectId] || 0
+                        return (
+                          <MenuItem key={sp.subjectId} value={sp.subjectId}>
+                            <ListItemText
+                              primary={sp.label}
+                              secondary={`${sp.desc}（${count > 0 ? `${count} 题` : '暂无题目'}）`}
+                            />
+                          </MenuItem>
+                        )
+                      })}
+                    </Select>
+                    {specializedSubjects.length === 0 && (
+                      <Typography variant="caption" color="text.secondary">暂无题库可选专业课</Typography>
+                    )}
+                  </FormControl>
                 </Grid>
 
                 {/* ─── 右侧：实时摘要 ─── */}
@@ -602,7 +598,7 @@ export default function GuestHomePage() {
 
                     <Divider sx={{ my: 1.5 }} />
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Typography variant="subtitle2">合计</Typography>
+                      <Typography variant="subtitle2">合计（参考考研题量）</Typography>
                       <Typography variant="h6" color="primary" fontWeight="bold">
                         {totalQuestions} 题
                       </Typography>
@@ -610,14 +606,14 @@ export default function GuestHomePage() {
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.5 }}>
                       <Typography variant="caption" color="text.secondary">公共课</Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {orderedSubjects.filter(s => s.category !== 'specialized').reduce((sum, s) => sum + (subjectCountMap[s.id] || 0), 0)} 题
+                        {orderedSubjects.filter(s => s.category !== 'specialized').reduce((sum, s) => sum + planCountForSubject(s, subjectCountMap[s.id] || 0), 0)} 题
                       </Typography>
                     </Box>
                     {orderedSubjects.some(s => s.category === 'specialized') && (
                       <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                         <Typography variant="caption" color="text.secondary">专业课</Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {orderedSubjects.filter(s => s.category === 'specialized').reduce((sum, s) => sum + (subjectCountMap[s.id] || 0), 0)} 题
+                          {orderedSubjects.filter(s => s.category === 'specialized').reduce((sum, s) => sum + planCountForSubject(s, subjectCountMap[s.id] || 0), 0)} 题
                         </Typography>
                       </Box>
                     )}
@@ -645,62 +641,37 @@ export default function GuestHomePage() {
 
             {startError && <Alert severity="error" sx={{ mb: 3 }}>{startError}</Alert>}
 
-            {/* 已选科目摘要 */}
+            {/* 已选科目摘要 + 考研题型结构 */}
             <Paper sx={{ p: 2, mb: 3 }}>
-              <Typography variant="subtitle2" color="text.secondary" gutterBottom>答题顺序</Typography>
-              <Stack spacing={0.5}>
-                {orderedSubjects.map((sub, idx) => (
-                  <Box key={sub.id} sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                    <Chip label={idx + 1} size="small" color="primary" sx={{ minWidth: 24, fontSize: '0.75rem' }} />
-                    <Typography variant="body2">{sub.name}</Typography>
-                    <Typography variant="caption" color="text.secondary">（{subjectCountMap[sub.id] || 0} 题）</Typography>
-                  </Box>
-                ))}
+              <Typography variant="subtitle2" color="text.secondary" gutterBottom>答题顺序与题型（参考历年考研真题）</Typography>
+              <Stack spacing={1.5}>
+                {orderedSubjects.map((sub, idx) => {
+                  const plan = getKaoyanPlan(sub)
+                  const avail = subjectCountMap[sub.id] || 0
+                  const cnt = planCountForSubject(sub, avail)
+                  return (
+                    <Box key={sub.id} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', p: 1, borderRadius: 1, bgcolor: 'grey.50' }}>
+                      <Chip label={idx + 1} size="small" color="primary" sx={{ minWidth: 24, fontSize: '0.75rem', mt: 0.3 }} />
+                      <Box sx={{ flex: 1 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Typography variant="body2" fontWeight="bold">{sub.name}</Typography>
+                          <Chip label={`约 ${cnt} 题${avail < cnt ? `（可用${avail}）` : ''}`} size="small" color="primary" variant="outlined" />
+                        </Box>
+                        <Typography variant="caption" color="text.secondary">
+                          题型：{plan.types.map(t => `${t.name} ${t.count}`).join(' · ')}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  )
+                })}
               </Stack>
             </Paper>
 
-            {/* 测试模式 */}
-            <Paper sx={{ p: 3, mb: 3 }}>
-              <Typography variant="subtitle2" gutterBottom>测试模式</Typography>
-              <Grid container spacing={2}>
-                {[{ val: 'PRACTICE', label: '📖 练习模式', desc: '做完立即显示正误，随学随练' },
-                  { val: 'MOCK_EXAM', label: '📋 模拟考试', desc: '全部做完再提交，计时训练考试节奏' }].map(m => (
-                  <Grid item xs={12} sm={6} key={m.val}>
-                    <Card
-                      sx={{
-                        cursor: 'pointer',
-                        border: testMode === m.val ? '2px solid' : '1px solid transparent',
-                        borderColor: testMode === m.val ? 'primary.main' : 'divider',
-                      }}
-                      onClick={() => setTestMode(m.val as 'PRACTICE' | 'MOCK_EXAM')}
-                    >
-                      <CardContent>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <Typography fontWeight="bold">{m.label}</Typography>
-                          {testMode === m.val && <Chip label="已选" color="primary" size="small" />}
-                        </Box>
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{m.desc}</Typography>
-                      </CardContent>
-                    </Card>
-                  </Grid>
-                ))}
-              </Grid>
-            </Paper>
 
-            {/* 题量 */}
-            <Paper sx={{ p: 3, mb: 3 }}>
-              <Typography variant="subtitle2" gutterBottom>每科目题量</Typography>
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                {[5, 10, 15, 20, 30].map(n => (
-                  <Chip
-                    key={n} label={`${n} 题`} onClick={() => setQuestionCount(n)}
-                    color={questionCount === n ? 'primary' : 'default'}
-                    variant={questionCount === n ? 'filled' : 'outlined'}
-                    clickable sx={{ fontWeight: questionCount === n ? 'bold' : 'normal' }}
-                  />
-                ))}
-              </Box>
-            </Paper>
+            {/* 题量说明（已按考研题型自动分配，无需手动设置） */}
+            <Alert severity="info" sx={{ mb: 3 }}>
+              每科题量与题型已参考历年考研真题自动配置，无需手动设置。
+            </Alert>
 
             <Box sx={{ mt: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Button onClick={() => setStep(1)}>← 上一步</Button>

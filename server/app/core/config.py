@@ -34,7 +34,8 @@ class Settings(BaseSettings):
     CELERY_RESULT_BACKEND: str = "redis://:kaoyan2026@localhost:6379/2"
 
     # OCR Configuration
-    PADDLE_OCR_URL: str = "http://localhost:8001/ocr"
+    OCR_MODE: str = "tesseract"
+    PADDLE_OCR_URL: str = "http://localhost:8001/predict"
 
     # Crawler Configuration
     CRAWLER_USER_AGENT: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"

@@ -5,6 +5,7 @@ from sqlalchemy import select, func, case
 
 from app.core.database import get_db
 from app.core.security import get_current_active_user
+from app.api.v1.tests import resolve_user
 from app.models.user import User
 from app.models.study_plan import StudyPlan, PlanTask
 from app.schemas.study_plan import (
@@ -13,6 +14,7 @@ from app.schemas.study_plan import (
 from app.models.question import Question
 from app.models.subject import KnowledgePoint
 from app.models.error_question import ErrorQuestion, MasteryLevel
+from app.models.test import TestSession, TestAnswer
 from app.engine.analyzer import WeakPointAnalyzer, StudyPlanGenerator
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date as date_type, timedelta
@@ -63,7 +65,7 @@ def _compute_milestones(phase: str, total_days: int) -> List[Dict[str, Any]]:
 
 def _build_plan_response(plan: StudyPlan, tasks: List[PlanTask]) -> dict:
     """Build a plan dict with tasks, matching StudyPlanResponse schema.
-    
+
     IMPORTANT: Only access plain columns (no @property, no relationship lazy-load).
     Compute derived fields in Python only.
     """
@@ -132,7 +134,7 @@ def _build_plan_response(plan: StudyPlan, tasks: List[PlanTask]) -> dict:
 
 @router.get("/active")
 async def get_active_plan(
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Get the current active study plan for the user."""
@@ -159,7 +161,7 @@ async def get_active_plan(
 
 class StudyPlanGenerateParams(BaseModel):
     """Parameters for auto-generating a study plan."""
-    subject_id: str
+    subject_id: Optional[str] = None
     target_score: float = 70.0
     start_date: date_type
     end_date: date_type
@@ -170,24 +172,79 @@ class StudyPlanGenerateParams(BaseModel):
 @router.post("/generate", status_code=status.HTTP_201_CREATED)
 async def generate_study_plan(
     params: StudyPlanGenerateParams,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """基于测试结果自动生成薄弱点驱动的个性化学习计划。"""
+    """基于测试结果自动生成薄弱点驱动的个性化学习计划。
+
+    若 subject_id 为空，自动推导：
+    1. 优先取当前活跃学习计划的科目
+    2. 否则取已完成测试中作答最多的科目
+    3. 若仍无记录，返 400
+    """
+
+    # 0) 自动推导科目（若未指定）
+    derived_subject_id = params.subject_id
+    if not derived_subject_id:
+        # 优先取当前活跃计划科目
+        active_plan_result = await db.execute(
+            select(StudyPlan)
+            .where(
+                StudyPlan.user_id == str(current_user.id),
+                StudyPlan.status == "active"
+            )
+            .order_by(StudyPlan.created_at.desc())
+            .limit(1)
+        )
+        active_plan = active_plan_result.scalar_one_or_none()
+        if active_plan and active_plan.subject_id:
+            derived_subject_id = active_plan.subject_id
+        else:
+            # 回退：取已完成测试中作答最多的科目
+            count_result = await db.execute(
+                select(
+                    Question.subject_id,
+                    func.count().label("cnt"),
+                )
+                .select_from(TestSession)
+                .join(
+                    TestAnswer,
+                    TestAnswer.test_session_id == TestSession.id,
+                )
+                .join(
+                    Question,
+                    Question.id == TestAnswer.question_id,
+                )
+                .where(
+                    TestSession.user_id == str(current_user.id),
+                    TestSession.status == "completed",
+                )
+                .group_by(Question.subject_id)
+                .order_by(func.count().desc())
+                .limit(1)
+            )
+            row = count_result.first()
+            if row:
+                derived_subject_id = row[0]
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="暂无测试记录，请先完成一次测试后再生成学习计划",
+                )
+
     total_days = (params.end_date - params.start_date).days + 1
 
     # 1) 基于测试结果识别薄弱知识点
     analyzer = WeakPointAnalyzer(db)
     weak_points = await analyzer.analyze_user_weak_points(
-        str(current_user.id), subject_id=params.subject_id
+        str(current_user.id), subject_id=derived_subject_id
     )
 
-    # 2) 若无测试数据，回退到该科目大纲知识点（按 importance*frequency 排序），
-    #    保证即使尚未测试也能生成可用计划
+    # 2) 若无测试数据，回退到该科目大纲知识点（按 importance*frequency 排序）
     if not weak_points:
         kp_result = await db.execute(
             select(KnowledgePoint).where(
-                KnowledgePoint.subject_id == params.subject_id,
+                KnowledgePoint.subject_id == derived_subject_id,
                 KnowledgePoint.is_active == True,
             )
         )
@@ -195,6 +252,7 @@ async def generate_study_plan(
             imp = kp.importance or 1
             freq = kp.frequency or 0
             priority = (1 - 0.5) * (1 + freq / 5.0) * imp * 100
+            action = WeakPointAnalyzer.build_action_guidance(0.5, is_tested=False)
             weak_points.append(
                 {
                     "kp_id": str(kp.id),
@@ -202,10 +260,13 @@ async def generate_study_plan(
                     "accuracy": 0.5,
                     "priority_score": round(priority, 2),
                     "diagnosis": "尚未测试，按大纲重点安排复习",
+                    "action_level": action["action_level"],
+                    "action_label": action["action_label"],
+                    "recommendation": action["recommendation"],
                 }
             )
 
-    # 3) 用规则引擎生成计划（阶段映射为引擎内部阶段）
+    # 3) 用规则引擎生成计划
     engine_phase = {
         "basic": "foundation",
         "intensive": "reinforce",
@@ -228,7 +289,7 @@ async def generate_study_plan(
     # 4) 持久化计划
     plan = StudyPlan(
         user_id=str(current_user.id),
-        subject_id=params.subject_id,
+        subject_id=derived_subject_id,
         name=f"{params.phase}阶段学习计划",
         target_score=params.target_score,
         daily_hours=params.daily_hours,
@@ -272,7 +333,6 @@ async def generate_study_plan(
     plan.total_tasks = len(tasks_to_add)
     await db.commit()
 
-    # 刷新以获取 created_at/updated_at
     await db.refresh(plan)
 
     resp = _build_plan_response(plan, tasks_to_add)
@@ -283,6 +343,8 @@ async def generate_study_plan(
             "accuracy": wp.get("accuracy", 0),
             "priority_score": wp.get("priority_score", 0),
             "diagnosis": wp.get("diagnosis", ""),
+            "action_label": wp.get("action_label", ""),
+            "recommendation": wp.get("recommendation", ""),
         }
         for wp in plan_dict.get("weak_points", [])[:10]
     ]
@@ -291,11 +353,10 @@ async def generate_study_plan(
 
 @router.get("/weak-points")
 async def get_weak_points(
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Get weak knowledge points for the current user."""
-    # Count correct (mastered) and wrong per knowledge_point_id
     result = await db.execute(
         select(
             Question.knowledge_point_id,
@@ -318,7 +379,6 @@ async def get_weak_points(
     if not rows:
         return []
 
-    # Fetch knowledge point names
     kp_ids = [row[0] for row in rows]
     kp_result = await db.execute(
         select(KnowledgePoint).where(KnowledgePoint.id.in_(kp_ids))
@@ -332,15 +392,17 @@ async def get_weak_points(
             continue
         accuracy = correct / total
         priority = round((1 - accuracy) * 100, 1)
+        action = WeakPointAnalyzer.build_action_guidance(accuracy)
         weak_points.append({
-            "id": kp_id,
-            "name": kp_map.get(kp_id, f"知识点{kp_id[:8]}"),
+            "kp_id": kp_id,
+            "kp_name": kp_map.get(kp_id, f"知识点{kp_id[:8]}"),
             "accuracy": round(accuracy, 3),
-            "priority": priority,
+            "priority_score": priority,
+            "action_label": action["action_label"],
+            "recommendation": action["recommendation"],
         })
 
-    # Sort by priority descending
-    weak_points.sort(key=lambda x: x["priority"], reverse=True)
+    weak_points.sort(key=lambda x: x["priority_score"], reverse=True)
     return weak_points
 
 
@@ -348,7 +410,7 @@ async def get_weak_points(
 async def list_study_plans(
     skip: int = 0,
     limit: int = 20,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
     """List current user's study plans."""
@@ -375,7 +437,7 @@ async def list_study_plans(
 @router.get("/{plan_id}")
 async def get_study_plan(
     plan_id: str,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Get study plan by ID with tasks."""
@@ -401,7 +463,7 @@ async def get_study_plan(
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_study_plan(
     plan_data: StudyPlanCreate,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new study plan."""
@@ -426,7 +488,7 @@ async def create_study_plan(
 async def update_study_plan(
     plan_id: str,
     plan_data: StudyPlanCreate,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a study plan."""
@@ -465,7 +527,7 @@ async def update_study_plan(
 async def create_plan_task(
     plan_id: str,
     task_data: PlanTaskCreate,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a task in a study plan."""
@@ -524,7 +586,7 @@ async def update_task_status(
     plan_id: str,
     task_id: str,
     status: str,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a task's status."""
@@ -544,7 +606,6 @@ async def update_task_status(
 
     if status == "completed":
         task.completed_date = datetime.utcnow()
-        # Update plan counters
         plan_result = await db.execute(
             select(StudyPlan).where(StudyPlan.id == plan_id)
         )
@@ -581,7 +642,7 @@ async def update_task_status(
 async def complete_task(
     plan_id: str,
     task_id: str,
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(resolve_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Mark a task as completed."""

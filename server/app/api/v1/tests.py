@@ -21,6 +21,17 @@ from app.schemas.test import TestStartRequest
 router = APIRouter(prefix="/tests", tags=["Tests"])
 
 
+# 题型展示顺序（用于按题型排序：单选→多选→判断→填空→简答→写作）
+QUESTION_TYPE_ORDER = {
+    "single_choice": 0,
+    "multiple_choice": 1,
+    "true_false": 2,
+    "blank": 3,
+    "short_answer": 4,
+    "essay": 5,
+}
+
+
 # ──────────────────────────────────────────────
 # Guest account helpers
 # ──────────────────────────────────────────────
@@ -132,17 +143,145 @@ def _question_to_dict(q: Question) -> dict:
     }
 
 
-def _normalize_answer(answer: str) -> str:
-    """Normalize answer string for comparison: strip whitespace, sort multi-choice parts."""
-    if not answer:
-        return ""
-    parts = [p.strip().upper() for p in str(answer).split(",") if p.strip()]
-    return ",".join(sorted(parts))
+import json, re
+from typing import Any
+
+
+# ── 统一判题引擎 ──────────────────────────────────────────────────────────────
+
+def _normalize(s: str) -> str:
+    """基础规范化：去空格、转小写（全题型通用）"""
+    return re.sub(r'\s+', '', str(s).strip().lower())
 
 
 def _is_answer_correct(user_answer: str, correct_answer: str) -> bool:
-    """Check if user answer matches correct answer (handles single/multi choice)."""
-    return _normalize_answer(user_answer) == _normalize_answer(correct_answer)
+    """向后兼容：仅用于单选题/多选题/判断题（answer 为纯文本如 "A" 或 "A,C,D"）。"""
+    if not correct_answer:
+        return False
+    user_parts = sorted([p.strip().upper() for p in str(user_answer).split(",") if p.strip()])
+    corr_parts = sorted([p.strip().upper() for p in str(correct_answer).split(",") if p.strip()])
+    return user_parts == corr_parts
+
+
+def grade_blank(user_answer: str, answer_json: str) -> tuple[bool, float]:
+    """填空题判分。
+
+    answer_json 格式::
+        {
+            "answers": ["1", "一", "1.0"],   // 等价答案列表
+            "tolerance": null | 0.01,           // 数值容差
+            "unit": "元",                        // 单位（不参与比对）
+            "case_sensitive": false,
+            "points": 4                          // 满分
+        }
+
+    Returns: (is_correct, score_earned)
+    """
+    if not user_answer or not str(user_answer).strip():
+        return False, 0.0
+
+    try:
+        rubric: dict[str, Any] = json.loads(answer_json) if answer_json else {}
+    except Exception:
+        rubric = {"answers": [answer_json] if answer_json else []}
+
+    answers: list[str] = rubric.get("answers", [])
+    tolerance: float | None = rubric.get("tolerance")
+    unit: str | None = rubric.get("unit")
+    case_sensitive: bool = rubric.get("case_sensitive", False)
+    points: float = rubric.get("points", 4)
+
+    if not answers:
+        return False, 0.0
+
+    user = str(user_answer).strip()
+    if unit:
+        user = user.replace(unit, "").strip()
+
+    for ref in answers:
+        ref = ref.strip()
+        if not ref:
+            continue
+        if not case_sensitive:
+            user_cmp = user.lower()
+            ref_cmp = ref.lower()
+        else:
+            user_cmp, ref_cmp = user, ref
+
+        # 数值容差
+        if tolerance is not None:
+            try:
+                u = float(user_cmp)
+                r = float(ref_cmp)
+                if abs(u - r) <= tolerance:
+                    return True, points
+            except ValueError:
+                pass
+        else:
+            # 精确匹配
+            if user_cmp == ref_cmp:
+                return True, points
+
+    return False, 0.0
+
+
+def grade_short_answer(user_answer: str, answer_json: str) -> tuple[bool, float, list[dict]]:
+    """简答题/论述题踩点给分。
+
+    answer_json 格式::
+        {
+            "rubric": [
+                {"keyword": "按知识逻辑组织", "points": 3, "description": "学科课程的特点"},
+                ...
+            ],
+            "total_points": 10,
+            "case_sensitive": false,
+            "partial_credit": true,
+        }
+
+    Returns: (is_correct, score_earned, matched_keywords)
+    matched_keywords: [{"keyword": str, "points": float, "description": str}]
+    """
+    if not user_answer or not str(user_answer).strip():
+        return False, 0.0, []
+
+    try:
+        rubric_data: dict[str, Any] = json.loads(answer_json) if answer_json else {}
+    except Exception:
+        rubric_data = {"rubric": [], "total_points": 10, "partial_credit": True}
+
+    rubric: list[dict] = rubric_data.get("rubric", [])
+    total_points: float = rubric_data.get("total_points", 10)
+    case_sensitive: bool = rubric_data.get("case_sensitive", False)
+    partial_credit: bool = rubric_data.get("partial_credit", True)
+
+    if not rubric:
+        return False, 0.0, []
+
+    user = str(user_answer).strip()
+    matched: list[dict] = []
+    earned: float = 0.0
+
+    for item in rubric:
+        kw = item.get("keyword", "").strip()
+        if not kw:
+            continue
+        if case_sensitive:
+            if kw in user:
+                matched.append({"keyword": kw, "points": float(item.get("points", 1)), "description": item.get("description", "")})
+                earned += float(item.get("points", 1))
+        else:
+            if kw.lower() in user.lower():
+                matched.append({"keyword": kw, "points": float(item.get("points", 1)), "description": item.get("description", "")})
+                earned += float(item.get("points", 1))
+
+    if not partial_credit:
+        is_correct = len(matched) == len(rubric)
+    else:
+        is_correct = earned >= total_points * 0.6
+
+    earned = min(earned, total_points)
+    return bool(is_correct), round(earned, 1), matched
 
 
 async def _select_questions_multi(
@@ -152,6 +291,7 @@ async def _select_questions_multi(
     difficulty: Optional[str],
     shuffle: bool,
     seed: Optional[int],
+    per_subject_counts: Optional[dict] = None,
 ) -> list[tuple[Question, str]]:
     """Select questions evenly distributed across subjects.
     Returns list of (Question, subject_id) tuples.
@@ -192,6 +332,19 @@ async def _select_questions_multi(
 
     # Distribute: each subject gets floor(quota) or ceil depending on remainder
     subjects_with_q = list(per_subject.keys())
+
+    # 若前端按科目指定了题量（参考考研题型结构），则按各科指定题量抽取
+    if per_subject_counts:
+        selected = []
+        for sid in subjects_with_q:
+            want = int(per_subject_counts.get(sid, 0) or 0)
+            if want <= 0:
+                continue
+            pool = per_subject[sid][:want]
+            pool.sort(key=lambda q: QUESTION_TYPE_ORDER.get(q.type, 99))
+            selected.extend((q, sid) for q in pool)
+        return selected
+
     base_quota = actual_count // len(subjects_with_q)
     remainder = actual_count % len(subjects_with_q)
 
@@ -230,11 +383,8 @@ async def _select_questions(
     if not all_questions:
         return []
 
-    if shuffle:
-        rng = random.Random(seed)
-    else:
-        rng = random.Random()
-        rng.shuffle(all_questions)
+    # 按题型排序（单选→多选→判断→填空→简答→写作）；题型内保持原序
+    all_questions.sort(key=lambda q: QUESTION_TYPE_ORDER.get(q.type, 99))
 
     if mode == "CHAPTER_TEST":
         with_kp = [q for q in all_questions if q.knowledge_point_id]
@@ -290,6 +440,7 @@ async def start_test_session(
     time_limit = payload.time_limit
     shuffle = payload.shuffle
     seed = payload.seed
+    per_subject_question_counts = payload.per_subject_question_counts
 
     # Multi-subject mode
     if subject_ids:
@@ -304,6 +455,7 @@ async def start_test_session(
             difficulty=difficulty,
             shuffle=shuffle,
             seed=seed,
+            per_subject_counts=per_subject_question_counts,
         )
 
         if not selected:
@@ -539,13 +691,34 @@ async def submit_answer(
     answer.updated_at = datetime.utcnow()
 
     if question and not answer.is_blank:
-        correct = _is_answer_correct(str(user_answer), question.answer)
-        answer.is_correct = correct
-        answer.is_blank = False
-        if correct:
-            question.correct_count = (question.correct_count or 0) + 1
+        q_type = question.type or ""
+        raw_ans = question.answer or ""
+
+        if q_type == "blank":
+            # 填空题：等价答案 + 数值容差
+            correct, earned = grade_blank(str(user_answer), raw_ans)
+            answer.is_correct = correct
+            answer.score = earned
+            answer.is_blank = False
+        elif q_type in ("short_answer", "essay"):
+            # 简答/论述：踩点给分
+            correct, earned, _ = grade_short_answer(str(user_answer), raw_ans)
+            answer.is_correct = correct
+            answer.score = earned
+            answer.is_blank = False
         else:
-            question.wrong_count = (question.wrong_count or 0) + 1
+            # 单选/多选/判断：纯文本比对（向后兼容）
+            correct = _is_answer_correct(str(user_answer), raw_ans)
+            answer.is_correct = correct
+            answer.score = 0.0
+            answer.is_blank = False
+
+        # 更新题目的 correct/wrong_count（仅客观题统计全局正确率）
+        if q_type not in ("blank", "short_answer", "essay"):
+            if correct:
+                question.correct_count = (question.correct_count or 0) + 1
+            else:
+                question.wrong_count = (question.wrong_count or 0) + 1
     else:
         answer.is_correct = False
 
@@ -714,6 +887,110 @@ async def get_test_session_detail(
 
 
 # ──────────────────────────────────────────────
+# 6b. GET /tests/sessions/{session_id}/subject-result — 逐科提交的成绩分析
+# ──────────────────────────────────────────────
+
+@router.get("/sessions/{session_id}/subject-result")
+async def get_subject_result(
+    session_id: str,
+    subject_id: str = Query(..., description="科目 ID"),
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回一次会话中某一科目的判分结果（供逐科提交后的分析报告使用）。
+
+    直接读取已存储的 TestAnswer（is_correct / is_blank 在作答时已由 submit_answer 判分），
+    按题型聚合正确率。
+    """
+    current_user = await resolve_user(authorization, db)
+    user_id = str(current_user.id)
+
+    session = (
+        await db.execute(
+            select(TestSession).where(
+                TestSession.id == session_id,
+                TestSession.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test session not found.")
+
+    rows = (
+        await db.execute(
+            select(TestAnswer, Question)
+            .join(Question, TestAnswer.question_id == Question.id)
+            .where(
+                TestAnswer.test_session_id == session_id,
+                Question.subject_id == subject_id,
+            )
+        )
+    ).all()
+
+    total = len(rows)
+    blank = sum(1 for a, _ in rows if a.is_blank)
+    answered = total - blank
+
+    # 混合判分：客观题 is_correct，主观题按 score/total_points >= 0.6 视为正确
+    correct = 0
+    subjective_score_sum = 0.0
+    for a, q in rows:
+        if a.is_blank:
+            continue
+        if q.type in ("blank", "short_answer", "essay"):
+            subjective_score_sum += a.score or 0.0
+            if (a.score or 0) >= 3.0:  # 主观题 60% 及格线（基于 points=5 默认）
+                correct += 1
+        else:
+            if a.is_correct:
+                correct += 1
+
+    wrong = total - correct - blank
+    # 综合分 = (客观正确 + 主观得分归一化) / total * 100
+    # 主观题满分归一化：假设 total_points=10
+    max_subj_points = 10.0
+    score = round((correct + subjective_score_sum / max_subj_points) / total * 100, 1) if total > 0 else 0.0
+
+    by_type: dict[str, dict] = {}
+    for a, q in rows:
+        t = q.type or "unknown"
+        d = by_type.setdefault(t, {"type": t, "total": 0, "correct": 0, "wrong": 0, "blank": 0})
+        d["total"] += 1
+        if a.is_correct:
+            d["correct"] += 1
+        elif a.is_blank:
+            d["blank"] += 1
+        else:
+            d["wrong"] += 1
+    by_type_list = []
+    for _t, d in by_type.items():
+        acc = round(d["correct"] / d["total"] * 100, 1) if d["total"] > 0 else 0.0
+        by_type_list.append({
+            "type": d["type"],
+            "total": d["total"],
+            "correct": d["correct"],
+            "wrong": d["wrong"],
+            "blank": d["blank"],
+            "accuracy": acc,
+        })
+    by_type_list.sort(key=lambda x: QUESTION_TYPE_ORDER.get(x["type"], 99))
+
+    subj = (await db.execute(select(Subject).where(Subject.id == subject_id))).scalar_one_or_none()
+
+    return {
+        "subject_id": subject_id,
+        "subject": subj.name if subj else None,
+        "total": total,
+        "answered": answered,
+        "correct": correct,
+        "wrong": wrong,
+        "blank": blank,
+        "score": score,
+        "by_type": by_type_list,
+    }
+
+
+# ──────────────────────────────────────────────
 # 7. POST /tests/sessions/{session_id}/submit — Submit the session
 # ──────────────────────────────────────────────
 
@@ -752,12 +1029,38 @@ async def submit_test_session(
     )
     answers = list(answers_result.scalars().all())
 
+    # 加载关联 question 以获取题型（用于混合判分）
+    q_ids = [a.question_id for a in answers]
+    q_map_result = await db.execute(
+        select(Question.id, Question.type).where(Question.id.in_(q_ids))
+    )
+    q_type_map = {row[0]: (row[1] or "") for row in q_map_result.all()}
+
     correct_count = sum(1 for a in answers if a.is_correct)
     wrong_count = sum(1 for a in answers if not a.is_correct and not a.is_blank)
     blank_count = sum(1 for a in answers if a.is_blank)
 
     total = len(answers)
-    score = round(correct_count / total * 100, 1) if total > 0 else 0.0
+    # 混合判分：客观题按 is_correct，主观题（blank/short_answer/essay）按 score
+    correct_earned = 0
+    subjective_score_sum = 0.0
+    for a in answers:
+        if a.is_blank:
+            continue
+        q_type = q_type_map.get(a.question_id, "")
+        if q_type in ("blank", "short_answer", "essay"):
+            subjective_score_sum += a.score or 0.0
+            # 主观题得分率达到 60% 视为该题正确
+            if (a.score or 0) >= 3.0:
+                correct_earned += 1
+        else:
+            if a.is_correct:
+                correct_earned += 1
+
+    # 综合分 = (客观正确 + 主观得分归一化) / 总题数
+    # 主观满分归一化系数：10 分制
+    score = round((correct_earned + subjective_score_sum / 10.0) / total * 100, 1) if total > 0 else 0.0
+    correct_count = correct_earned
 
     if session.started_at:
         duration = int((datetime.utcnow() - session.started_at).total_seconds())

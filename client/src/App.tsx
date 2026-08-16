@@ -6,12 +6,9 @@ import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
 import { zhCN } from '@mui/material/locale'
 import { SnackbarProvider } from 'notistack'
 
-import { useAuthStore } from './stores/authStore'
 import Layout from './components/Layout'
 import {
-  LoginPage,
-  RegisterPage,
-  DashboardPage,
+  GuestHomePage,
   SubjectsPage,
   PracticePage,
   TestResultPage,
@@ -22,7 +19,6 @@ import {
   HistoryPage,
 } from './pages'
 import AdminPage from './pages/AdminPage'
-import GuestHomePage from './pages/GuestHomePage'
 import PublicResultsPage from './pages/PublicResultsPage'
 
 // 创建主题
@@ -57,35 +53,14 @@ const theme = createTheme({
   },
 }, zhCN)
 
-// 首页：已登录 → Dashboard，未登录 → 游客首页
+// 首页：直接进入「选专业 → 选科目 → 配置」引导首页
 function HomePage() {
-  const { isAuthenticated } = useAuthStore()
-  if (isAuthenticated) {
-    return <Layout><DashboardPage /></Layout>
-  }
   return <GuestHomePage />
 }
 
-// 受保护的路由组件
+// 路由组件（已去除登录墙，所有页面游客可直接访问）
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuthStore()
-
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />
-  }
-
   return <Layout>{children}</Layout>
-}
-
-// 公开路由组件（无 Layout）
-function PublicRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuthStore()
-
-  if (isAuthenticated) {
-    return <Navigate to="/" replace />
-  }
-
-  return <>{children}</>
 }
 
 function App() {
@@ -96,11 +71,7 @@ function App() {
         <SnackbarProvider maxSnack={3} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
           <BrowserRouter>
             <Routes>
-              {/* 公开路由（无侧边栏） */}
-              <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
-              <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
-
-              {/* 首页：已登录进后台，未登录直接开始刷题 */}
+              {/* 首页：直接开始刷题 */}
               <Route path="/" element={<HomePage />} />
 
               {/* 游客和登录用户均可访问 */}
@@ -110,7 +81,7 @@ function App() {
 
               {/* 需要登录的页面 */}
               <Route path="/subjects" element={<ProtectedRoute><SubjectsPage /></ProtectedRoute>} />
-              <Route path="/study-plan" element={<ProtectedRoute><StudyPlanPage /></ProtectedRoute>} />
+              <Route path="/study-plan" element={<StudyPlanPage />} />
               <Route path="/error-book" element={<ProtectedRoute><ErrorBookPage /></ProtectedRoute>} />
               <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
