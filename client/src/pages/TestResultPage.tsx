@@ -29,6 +29,7 @@ import PsychologyIcon from '@mui/icons-material/Psychology'
 import SchoolIcon from '@mui/icons-material/School'
 import BarChartIcon from '@mui/icons-material/BarChart'
 import { RichText } from '../components/RichText'
+import { HtmlContent } from '../components/HtmlContent'
 import {
   getTestResult,
   getQuestionTypeLabel,
@@ -554,7 +555,8 @@ export default function TestResultPage() {
                     <Grid container spacing={2}>
                       <Grid item xs={12} sm={6}>
                         <Typography variant="body2" color="text.secondary">
-                          您的答案：{answer.your_answer || '(未作答)'}
+                          您的答案：
+                          {answer.your_answer ? <HtmlContent html={answer.your_answer} /> : '(未作答)'}
                         </Typography>
                       </Grid>
                       <Grid item xs={12} sm={6}>
