@@ -1,210 +1,168 @@
-# 考研测试平台
+# 考研刷题平台 (kaoyan_test_platform)
 
-基于 FastAPI + React 的智能考研复习平台
+智能考研复习 / 刷题平台：题库练习、薄弱点诊断、个性化学习计划、错题本、拍照搜题（OCR）与完整的后台管理。
 
-## 功能特性
+## ✨ 功能特性
 
-- 📝 **题库管理**：支持 7 种题型（单选/多选/判断/填空/简答/计算/案例分析）
-- 📸 **拍照搜题**：OCR 识别 + 语义匹配，拍照上传即时搜索相似题目
-- 🎯 **薄弱点分析**：基于正确率和知识点权重智能诊断薄弱环节
-- 📅 **学习计划**：三阶段复习方案（基础 30 天 / 强化 40 天 / 冲刺 20 天）
-- 🔄 **实时更新**：爬虫自动采集真题/模拟题，题库持续扩充
-- 📊 **数据可视化**：Recharts 图表展示学习进度和掌握情况
+- 📝 **题库练习**：6 种题型（单选 / 多选 / 判断 / 填空 / 简答 / 论述），按科目、题型、知识点组卷练习与模考。
+- ✍️ **富文本答题**：答题栏基于 Quill.js，支持 **KaTeX 公式** 与图片上传，简答 / 论述题可富文本作答。
+- 📸 **拍照搜题（OCR）**：图片识别 + 语义匹配，拍照上传即时搜索相似题目（语义匹配当前为文本相似度兜底）。
+- 🎯 **薄弱点分析**：基于正确率与知识点权重智能诊断薄弱环节。
+- 📅 **学习计划**：按本次测试科目生成三阶段复习方案（基础 / 强化 / 冲刺），含每日任务与里程碑。
+- 🔄 **题库扩充**：爬虫自动采集真题 / 模拟题（脚手架 + TODO），题库持续扩充。
+- 🛠️ **后台管理**：左侧菜单式管理后台（`/admin`），包含：
+  - 仪表盘统计（用户 / 题目 / 科目 / 测试 / 计划）
+  - 用户、科目、题目、知识点的增删改查（CRUD）
+  - **Excel / CSV 批量导入题库**（模板下载 → 预览 → 导入）
+  - **AI 从内容生成题目**（基于输入文本自动生成题目并入库）
+  - 知识点复核与题目管理分页
+- 📊 **数据可视化**：Recharts 图表展示学习进度与掌握情况。
+- 📚 **错题本**：自动归集答错题目，支持复习与导出。
 
-## 开发与部署说明
-
-- **本地开发（默认）**：项目根目录的 `server/.env` 已将 `DATABASE_URL` 覆盖为 SQLite（`sqlite+aiosqlite:///...`），因此**无需 PostgreSQL / Redis / Celery 即可直接启动后端**。启动命令见下方「快速开始」。
-- **集成 / 生产环境**：`docker-compose.yml` 提供完整的 PostgreSQL 16 + Redis 7 + Celery Worker/Beat 编排（含 pgvector 向量搜索、OCR、爬虫定时任务所需中间件）。将 `DATABASE_URL` / `REDIS_URL` / `CELERY_BROKER_URL` 指向容器服务即可切换。
-- **部分高级特性为脚手架 / TODO**：拍照搜题的「语义匹配」当前为文本相似度兜底（`app/services/ocr_service.py` 中 `TODO`），爬虫入库与定时报告推送在 `tasks/crawler_tasks.py` 中留有 TODO。核心刷题 / 练习 / 模考 / 错题本 / 学习计划 / 后台管理均已可用。
-- **认证响应**：`POST /api/v1/auth/login` 与 `/register` 返回 `{ access_token, token_type, user }`（即 `access_token` 字段，非 `{data:{token}}`）。
-
-### 后台管理 API
-
-| 模块 | 接口 | 说明 |
-|------|------|------|
-| **管理** | `GET /api/v1/admin/questions` | 分页列出全部题目（参数 `skip/limit/subject_id/type`，返回 `{data, total}`），需 ADMIN 角色 |
-
-## 技术栈
+## 🧱 技术栈
 
 ### 后端
-- **框架**：FastAPI 0.109 + Python 3.11
-- **数据库**：PostgreSQL 15 + pgvector（向量搜索）
-- **缓存**：Redis 7
-- **ORM**：SQLAlchemy 2.x（异步）
-- **任务队列**：Celery + Celery Beat
-- **OCR**：PaddleOCR / tesseract.js
+- FastAPI 0.109 + Python 3.11+
+- SQLAlchemy 2.x（异步 ORM）
+- 默认 **SQLite**（`server/.env` 已配置 `DATABASE_URL=sqlite+aiosqlite:///...`），**本地开发无需 PostgreSQL / Redis / Celery 即可启动**
+- 生产 / 集成：PostgreSQL + pgvector（向量搜索）、Redis 7、Celery + Celery Beat（由 `docker-compose.yml` 编排）
+- 认证：python-jose（JWT）
+- 题库导入：OpenPyXL（Excel / CSV）
+- OCR：PaddleOCR / tesseract.js
 
 ### 前端
-- **框架**：React 18 + TypeScript
-- **构建**：Vite 5
-- **UI**：MUI 5 + Tailwind CSS
-- **状态**：Zustand
-- **图表**：Recharts
+- React 18 + TypeScript
+- Vite 5
+- MUI 5 + Tailwind CSS
+- 状态管理：Zustand
+- 图表：Recharts
+- 富文本编辑器：Quill（react-quill-new）+ KaTeX
+- HTTP：Axios（统一 `Authorization: Bearer` 注入）
 
-## 快速开始
+## 🚀 快速开始
 
-### 1. 克隆项目
+### 方式一：一键启动（Windows）
 
-```bash
-git clone https://github.com/your-repo/kaoyan-test-platform.git
-cd kaoyan-test-platform
+```bat
+kaoyan_manage.bat          # 启动后端(8000) + 前端(5173)
+kaoyan_manage.bat stop     # 停止
+kaoyan_manage.bat restart  # 重启
 ```
 
-### 2. 启动基础设施（Docker）
+### 方式二：手动启动
 
 ```bash
-docker-compose up -d
-```
-
-### 3. 安装后端依赖
-
-```bash
+# 1. 后端（默认 SQLite，无需数据库服务）
 cd server
 pip install -r requirements.txt
-```
-
-### 4. 初始化数据库
-
-```bash
-# 运行数据库迁移
-alembic upgrade head
-
-# 初始化题库数据
-python scripts/init_question_bank.py
-```
-
-### 5. 启动后端服务
-
-```bash
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
 
-### 6. 安装前端依赖并启动
-
-```bash
+# 2. 前端
 cd client
 npm install
 npm run dev
 ```
 
-### 7. 访问应用
+打开 http://localhost:5173
 
-打开浏览器访问 http://localhost:5173
+> 本地开发默认使用 SQLite（`server/.env` 已覆盖 `DATABASE_URL`），无需启动 Docker。
+> 完整生产环境（PostgreSQL + Redis + Celery + OCR + 爬虫）见 `docker-compose.yml`，将 `DATABASE_URL` / `REDIS_URL` / `CELERY_BROKER_URL` 指向容器服务即可切换。
 
-## API 文档
+### 初始化题库（可选）
 
-启动服务后访问：
-- Swagger UI: http://localhost:8000/docs
-- ReDoc: http://localhost:8000/redoc
-
-## 项目结构
-
-```
-kaoyan_test_platform/
-├── client/                    # 前端
-│   ├── src/
-│   │   ├── components/       # 通用组件
-│   │   ├── pages/            # 页面组件
-│   │   ├── services/         # API 服务
-│   │   ├── stores/           # Zustand 状态
-│   │   └── utils/             # 工具函数
-│   └── package.json
-│
-├── server/                    # 后端
-│   ├── app/
-│   │   ├── api/v1/           # API 路由
-│   │   ├── core/             # 核心配置
-│   │   ├── engine/           # 规则引擎
-│   │   ├── models/           # 数据模型
-│   │   ├── schemas/          # Pydantic Schema
-│   │   ├── services/         # 业务服务
-│   │   └── tasks/            # Celery 任务
-│   ├── alembic/              # 数据库迁移
-│   ├── scripts/              # 脚本工具
-│   └── requirements.txt
-│
-├── docker-compose.yml
-└── README.md
+```bash
+cd server
+python scripts/init_question_bank.py   # 初始化真题题库
 ```
 
-## 核心 API
+## 🔑 后台管理
+
+访问 http://localhost:5173/admin ，使用管理员账号登录。
+
+| 功能 | 说明 |
+|------|------|
+| 仪表盘 | 用户 / 题目 / 科目 / 测试 / 计划 统计 |
+| 用户管理 | 用户增删改查 |
+| 题目管理 | 题目分页、增删改查、详情查看 |
+| 科目管理 | 科目增删改查 |
+| 知识点管理 | 知识点复核、分页、添加题目 |
+| 题库导入 | Excel / CSV 批量导入（模板下载 / 预览 / 导入）+ AI 从内容生成题目 |
+
+## 📡 API 概览
+
+基础路径：`/api/v1`
 
 | 模块 | 接口 | 说明 |
 |------|------|------|
-| **认证** | `POST /api/v1/auth/register` | 用户注册 |
-| | `POST /api/v1/auth/login` | 用户登录 |
-| **科目** | `GET /api/v1/subjects` | 获取科目列表 |
-| | `POST /api/v1/subjects/selection` | 保存科目选择 |
-| **题目** | `GET /api/v1/questions` | 获取题目列表 |
-| | `POST /api/v1/questions/random` | 随机抽题 |
-| **测试** | `POST /api/v1/tests/sessions/start` | 开始测试 |
-| | `POST /api/v1/tests/sessions/{id}/submit` | 提交测试 |
-| **计划** | `POST /api/v1/study-plans/generate` | 生成学习计划 |
-| | `GET /api/v1/study-plans/active` | 获取当前计划 |
-| **爬虫** | `POST /api/v1/crawler/scrape` | 运行爬虫（全部或指定 source） |
-| | `GET /api/v1/crawler/tasks` | 获取爬虫任务状态 |
-| **OCR** | `POST /api/v1/ocr/recognize` | 图片识别（上传文件） |
-| | `POST /api/v1/ocr/capture-search` | 拍照搜题（base64） |
+| 认证 | `POST /auth/register`、`POST /auth/login` | 登录返回 `{ access_token, token_type, user }` |
+| 科目 | `GET /subjects` | 科目列表 |
+| 题目 | `GET /questions`、`POST /questions/random` | 题目列表 / 随机抽题 |
+| 测试 | `POST /tests/sessions/start`、`POST /tests/sessions/{id}/submit` | 开始 / 提交测试 |
+| 计划 | `POST /study-plans/generate`、`GET /study-plans/active` | 生成 / 获取计划 |
+| 爬虫 | `POST /crawler/scrape`、`GET /crawler/tasks` | 运行 / 查询爬虫 |
+| OCR | `POST /ocr/recognize`、`POST /ocr/capture-search` | 图片识别 / 拍照搜题 |
+| 上传 | `POST /solutions/upload` | 富文本答案图片上传（返回 `/uploads/...`） |
+| 后台统计 | `GET /admin/stats`、`GET /admin/users`、`GET /admin/questions` | 统计 / 用户 / 题目（均需 ADMIN） |
+| 后台 CRUD | `POST/PATCH/DELETE /admin/users\|subjects\|questions` | 用户 / 科目 / 题目 增删改查 |
+| 题库导入 | `POST /admin/questions/preview`、`POST /admin/questions/import`、`GET /admin/questions/template` | 预览 / 导入 / 模板 |
+| AI 生成 | `POST /admin/questions/generate` | 从内容生成题目 |
 
-## 开发指南
+> 启动后访问 http://localhost:8000/docs （Swagger）与 http://localhost:8000/redoc （ReDoc）。
 
-### 添加新题目类型
+## 📁 项目结构
 
-1. 在 `app/models/question.py` 中添加新的 QuestionType 枚举值
-2. 更新 `Question` 模型添加对应字段
-3. 在前端 `PracticePage.tsx` 中添加题型渲染逻辑
-
-### 自定义爬虫
-
-1. 在 `app/services/crawler_manager.py` 中添加爬虫配置
-2. 实现 `_crawl_{name}` 方法
-3. 在 `app/services/question_parser.py` 中添加解析逻辑
-
-### 配置 OCR
-
-MVP 阶段使用前端 tesseract.js（零配置）：
-```typescript
-// client/src/utils/ocr.ts
-import Tesseract from 'tesseract.js'
+```
+kaoyan_test_platform/
+├── client/                 # 前端 (React + Vite + TS + MUI)
+│   └── src/
+│       ├── components/     # 通用组件（含 QuillEditor / RichText / HtmlContent）
+│       ├── pages/          # 页面（首页/答题/结果/错题本/后台/登录）
+│       ├── services/       # API 服务层
+│       ├── stores/         # Zustand 状态
+│       └── utils/          # 工具
+├── server/                 # 后端 (FastAPI)
+│   ├── app/
+│   │   ├── api/v1/         # 路由（auth/users/subjects/questions/tests/study_plans/ocr/crawler/error_questions/admin/upload/knowledge_points）
+│   │   ├── core/           # 配置 / 安全
+│   │   ├── engine/         # 规则引擎（薄弱点分析 / 学习计划生成）
+│   │   ├── models/         # 数据模型
+│   │   ├── schemas/        # Pydantic
+│   │   ├── services/       # 业务服务（OCR / 题目生成 / 爬虫）
+│   │   └── tasks/          # Celery 任务
+│   ├── scripts/            # 脚本（init_question_bank 等）
+│   ├── alembic/            # 迁移
+│   └── requirements.txt
+├── docker-compose.yml      # PostgreSQL + Redis + Celery 编排
+├── kaoyan_manage.bat       # 一键启停（Windows）
+└── README.md
 ```
 
-生产环境使用 PaddleOCR：
-```bash
-docker run -p 8001:8000 paddlepaddle/paddleocr
-```
+## 🛠️ 开发指南
 
-## 环境变量
+- **添加题型**：在 `server/app/models/question.py` 的 `QuestionType` 增加枚举，并同步前端 `PracticePage.tsx` 渲染与 `client/src/components/QuillEditor.tsx` 的题型白名单。
+- **自定义爬虫**：`server/app/services/crawler_manager.py` + `question_parser.py`。
+- **OCR**：MVP 用前端 tesseract.js；生产用 PaddleOCR 容器。
+
+## 🔐 环境变量（server/.env）
 
 ```env
-# 数据库
-DATABASE_URL=postgresql+asyncpg://kaoyan:kaoyan2026@localhost:5432/kaoyan_db
-
-# Redis
+DATABASE_URL=sqlite+aiosqlite:///./kaoyan_dev.db   # 本地默认
+# 生产：postgresql+asyncpg://kaoyan:kaoyan2026@localhost:5432/kaoyan_db
 REDIS_URL=redis://:kaoyan2026@localhost:6379/0
-
-# JWT
 SECRET_KEY=your-secret-key-here
 JWT_ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=1440
-
-# PaddleOCR
 PADDLEOCR_URL=http://localhost:8001/predict
 ```
 
-## 测试账号
+## 👤 测试账号
 
-| 账号 | 密码 | 角色 | 说明 |
-|------|------|------|------|
-| alice@example.com | Alice123456 | student | 普通学生，初始账号 |
-| admin@test.com | Admin123456 | ADMIN | 管理员，可访问 /admin/* 端点 |
+| 账号 | 密码 | 角色 |
+|------|------|------|
+| admin@test.com | Admin123456 | 管理员（可访问 /admin） |
+| alice@example.com | Alice123456 | 学生 |
+| guest@kaoyan.local | 无密码（游客自动识别） | 游客 |
 
-> admin 账号需通过注册后手动改库方式创建（auth/register 不接受 role 参数）：
-> ```python
-> # 注册后直接改 role
-> asyncio.run(set_role_to_admin("admin@test.com"))
-> ```
-> 或使用 `python3 _make_admin.py`（位于 server/ 目录，仅开发环境使用）。
+## 📄 许可证
 
-## 许可证
-
-MIT License
+[MIT License](LICENSE)
