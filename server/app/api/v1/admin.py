@@ -1,18 +1,23 @@
 """Admin API endpoints for platform management."""
-from fastapi import APIRouter, Depends, HTTPException, Body, status
+from fastapi import APIRouter, Depends, HTTPException, Body, status, UploadFile, File
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import Optional, Any
 import uuid
+import io
+import openpyxl
 
 from app.core.database import get_db
-from app.core.security import get_current_active_user
+from app.core.security import get_current_active_user, get_password_hash
 from app.models.user import User, UserRole
 from app.models.subject import Subject, SubjectCategory, KnowledgePoint
 from app.models.question import Question, QuestionType, Difficulty
 from app.schemas.question import QuestionCreate, QuestionAdminCreate
 from app.services.question_generator import generate_questions_from_content
 from pydantic import BaseModel
+
+import csv as _csv
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -125,41 +130,37 @@ async def get_stats(
 
 @router.post("/subjects")
 async def create_subject(
-    name: str,
-    code: str,
-    category: str,
-    year: int,
-    total_score: int = 100,
-    pass_score: int = 60,
+    body: "SubjectCreateAdmin",
     current_user: User = Depends(get_current_active_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Create a new subject (ADMIN only)."""
     require_admin(current_user)
 
-    # Validate category
     try:
-        cat_enum = SubjectCategory(category)
+        cat_enum = SubjectCategory(body.category)
     except ValueError:
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid category. Valid values: {[c.value for c in SubjectCategory]}"
+            detail=f"Invalid category. Valid values: {[c.value for c in SubjectCategory]}",
         )
 
-    # Check duplicate code
-    existing = await db.execute(select(Subject).where(Subject.code == code))
+    existing = await db.execute(select(Subject).where(Subject.code == body.code))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Subject code already exists")
 
     try:
         subject = Subject(
             id=str(uuid.uuid4()),
-            name=name,
-            code=code,
+            name=body.name,
+            code=body.code,
             category=cat_enum,
-            year=year,
-            total_score=total_score,
-            pass_score=pass_score,
+            year=body.year,
+            total_score=body.total_score,
+            pass_score=body.pass_score,
+            description=body.description,
+            is_active=body.is_active,
+            weight=body.weight,
         )
         db.add(subject)
         await db.commit()
@@ -173,11 +174,25 @@ async def create_subject(
             "year": subject.year,
             "total_score": subject.total_score,
             "pass_score": subject.pass_score,
+            "is_active": subject.is_active,
             "created_at": subject.created_at.isoformat(),
         }
     except Exception as e:
         await db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to create subject: {str(e)}")
+
+
+class SubjectCreateAdmin(BaseModel):
+    """Body for subject creation (all fields)."""
+    name: str
+    code: str
+    category: str
+    year: int
+    total_score: int = 100
+    pass_score: int = 60
+    description: Optional[str] = None
+    is_active: bool = True
+    weight: Optional[float] = None
 
 
 # ── Questions ─────────────────────────────────────────────────────────────────
@@ -699,3 +714,495 @@ async def ai_generate_questions(
             for q in created
         ],
     }
+
+
+# ── Excel / CSV 批量导入题库 ─────────────────────────────────────────────────
+
+_TYPE_ALIASES = {
+    "single_choice": "single_choice", "single": "single_choice",
+    "单选": "single_choice", "单选题": "single_choice", "单项选择题": "single_choice",
+    "multiple_choice": "multiple_choice", "multiple": "multiple_choice",
+    "多选": "multiple_choice", "多选题": "multiple_choice", "多项选择题": "multiple_choice",
+    "true_false": "true_false", "truefalse": "true_false", "tf": "true_false",
+    "判断": "true_false", "判断题": "true_false", "是非题": "true_false",
+    "blank": "blank", "填空": "blank", "填空题": "blank",
+    "short_answer": "short_answer", "short": "short_answer",
+    "简答": "short_answer", "简答题": "short_answer",
+    "essay": "essay", "论述": "essay", "论述题": "essay", "问答": "essay", "问答题": "essay",
+}
+_DIFF_ALIASES = {
+    "easy": "easy", "简单": "easy", "易": "easy",
+    "medium": "medium", "中等": "medium", "中": "medium",
+    "hard": "hard", "困难": "hard", "难": "hard",
+}
+_COLUMN_ALIASES = {
+    "subject_code": ["subject_code", "科目代码", "科目编码", "subject", "科目", "学科"],
+    "type": ["type", "题型"],
+    "difficulty": ["difficulty", "难度"],
+    "content": ["content", "题干", "题目", "题目内容"],
+    "option_a": ["option_a", "选项a", "选项A", "选项一", "选项1", "A"],
+    "option_b": ["option_b", "选项b", "选项B", "选项二", "选项2", "B"],
+    "option_c": ["option_c", "选项c", "选项C", "选项三", "选项3", "C"],
+    "option_d": ["option_d", "选项d", "选项D", "选项四", "选项4", "D"],
+    "option_e": ["option_e", "选项e", "选项E", "选项五", "选项5", "E"],
+    "answer": ["answer", "答案", "正确选项", "参考答案"],
+    "analysis": ["analysis", "解析", "答案解析", "解答"],
+    "source": ["source", "来源", "出处"],
+    "year": ["year", "年份", "年"],
+    "knowledge_point": ["knowledge_point", "知识点", "考点"],
+}
+_HEADER_TO_FIELD = {}
+for _field, _aliases in _COLUMN_ALIASES.items():
+    for _a in _aliases:
+        _HEADER_TO_FIELD[_a.strip().lower()] = _field
+_OPTION_KEYS = ["option_a", "option_b", "option_c", "option_d", "option_e"]
+_OPTION_LETTERS = {"option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "option_e": "E"}
+
+
+def _read_rows(file_bytes: bytes, filename: str):
+    if filename and filename.lower().endswith(".csv"):
+        text = file_bytes.decode("utf-8-sig", errors="ignore")
+        rows = [r for r in _csv.reader(io.StringIO(text))]
+    else:
+        wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
+        ws = wb.active
+        rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    if not rows:
+        return [], []
+    header = [(str(h).strip() if h is not None else "") for h in rows[0]]
+    data = []
+    for r in rows[1:]:
+        if r is None:
+            continue
+        if all(c is None or str(c).strip() == "" for c in r):
+            continue
+        row = {}
+        for idx, h in enumerate(header):
+            if idx < len(r):
+                val = r[idx]
+                row[h] = "" if val is None else str(val)
+        data.append(row)
+    return header, data
+
+
+def _map_row(row: dict) -> dict:
+    mapped = {}
+    for h, val in row.items():
+        field = _HEADER_TO_FIELD.get(str(h).strip().lower())
+        if field:
+            mapped[field] = val
+    return mapped
+
+
+async def _resolve_subject(db, code_or_name: str):
+    code = (code_or_name or "").strip().lower()
+    if not code:
+        return None
+    res = await db.execute(select(Subject))
+    subs = res.scalars().all()
+    for s in subs:
+        if s.code.lower() == code:
+            return s
+    for s in subs:
+        if s.name and s.name.strip().lower() == code:
+            return s
+    return None
+
+
+async def _resolve_kp(db, subject_id: str, name: str) -> object:
+    name = (name or "").strip()
+    if not name:
+        return None
+    res = await db.execute(
+        select(KnowledgePoint).where(KnowledgePoint.subject_id == subject_id)
+    )
+    for kp in res.scalars().all():
+        if kp.name and kp.name.strip() == name:
+            return kp
+    return None
+
+
+async def _parse_row(db, m: dict):
+    errors = []
+    code = (m.get("subject_code") or "").strip()
+    subj = await _resolve_subject(db, code) if code else None
+    if not subj:
+        errors.append("科目不存在: %r" % code)
+    raw_type = (m.get("type") or "").strip()
+    qtype = _TYPE_ALIASES.get(raw_type.lower())
+    if not qtype:
+        errors.append("题型无效: %r" % raw_type)
+    raw_diff = (m.get("difficulty") or "medium").strip()
+    qdiff = _DIFF_ALIASES.get(raw_diff.lower())
+    if not qdiff:
+        errors.append("难度无效: %r（已按 medium 处理）" % raw_diff)
+        qdiff = "medium"
+    content = (m.get("content") or "").strip()
+    if not content:
+        errors.append("题干不能为空")
+    answer = (m.get("answer") or "").strip()
+    if not answer:
+        errors.append("答案不能为空")
+    options = {}
+    for f in _OPTION_KEYS:
+        v = (m.get(f) or "").strip()
+        if v:
+            options[_OPTION_LETTERS[f]] = v
+    options = options or None
+    kp_name = (m.get("knowledge_point") or "").strip()
+    kp = await _resolve_kp(db, subj.id, kp_name) if (subj and kp_name) else None
+    year_str = (m.get("year") or "").strip()
+    year = None
+    if year_str:
+        try:
+            year = int(year_str)
+        except ValueError:
+            errors.append("年份无效: %r" % year_str)
+    analysis = (m.get("analysis") or "").strip() or None
+    source = (m.get("source") or "").strip() or None
+    if errors:
+        return None, "; ".join(errors)
+    return {
+        "subject_id": subj.id,
+        "knowledge_point_id": kp.id if kp else None,
+        "type": qtype,
+        "difficulty": qdiff,
+        "content": content,
+        "options": options,
+        "answer": answer,
+        "analysis": analysis,
+        "source": source,
+        "year": year,
+    }, None
+
+
+@router.post("/questions/preview")
+async def preview_questions_excel(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Excel/CSV 导入预览（不入库）。"""
+    require_admin(current_user)
+    try:
+        data = await file.read()
+        _, raw_rows = _read_rows(data, file.filename or "")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail="无法解析文件: %s" % str(e))
+    out = []
+    for i, row in enumerate(raw_rows, start=2):
+        m = _map_row(row)
+        q, err = await _parse_row(db, m)
+        parsed = {
+            "subject_code": (m.get("subject_code") or "").strip(),
+            "type": (m.get("type") or "").strip(),
+            "difficulty": (m.get("difficulty") or "").strip(),
+            "content": (m.get("content") or "").strip(),
+            "option_a": (m.get("option_a") or "").strip(),
+            "option_b": (m.get("option_b") or "").strip(),
+            "option_c": (m.get("option_c") or "").strip(),
+            "option_d": (m.get("option_d") or "").strip(),
+            "option_e": (m.get("option_e") or "").strip(),
+            "answer": (m.get("answer") or "").strip(),
+            "analysis": (m.get("analysis") or "").strip(),
+            "source": (m.get("source") or "").strip(),
+            "year": (m.get("year") or "").strip(),
+            "knowledge_point": (m.get("knowledge_point") or "").strip(),
+            "_valid": "true" if q else "false",
+            "_error": err or "",
+        }
+        out.append({"row_num": i, "parsed": parsed})
+    return {"rows": out, "total_rows": len(out)}
+
+
+@router.post("/questions/import")
+async def import_questions_excel(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Excel/CSV 批量导入题目（入库）。"""
+    require_admin(current_user)
+    try:
+        data = await file.read()
+        _, raw_rows = _read_rows(data, file.filename or "")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail="无法解析文件: %s" % str(e))
+    created = 0
+    skipped = 0
+    errors = []
+    questions = []
+    for i, row in enumerate(raw_rows, start=2):
+        m = _map_row(row)
+        q, err = await _parse_row(db, m)
+        if not q:
+            skipped += 1
+            errors.append({"row": i, "message": err or "解析失败"})
+            continue
+        questions.append(Question(id=str(uuid.uuid4()), **q))
+    if questions:
+        db.add_all(questions)
+        try:
+            await db.commit()
+            created = len(questions)
+        except Exception as e:
+            await db.rollback()
+            raise HTTPException(status_code=500, detail="导入失败: %s" % str(e))
+    return {"created": created, "updated": 0, "skipped": skipped, "errors": errors, "total": len(raw_rows)}
+
+
+@router.get("/questions/template")
+async def download_questions_template(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """下载 Excel 导入模板。"""
+    require_admin(current_user)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "题目导入"
+    headers = [
+        "subject_code", "type", "difficulty", "content",
+        "option_a", "option_b", "option_c", "option_d", "option_e",
+        "answer", "analysis", "source", "year", "knowledge_point",
+    ]
+    ws.append(headers)
+    ws.append([
+        "political_2024", "single_choice", "medium",
+        "示例：马克思主义哲学的根本特征是？",
+        "实践性", "科学性", "革命性", "人民性", "",
+        "A", "本题考查马克思主义哲学特征", "考研真题", "2024", "哲学基本问题",
+    ])
+    widths = [16, 16, 12, 40, 14, 14, 14, 14, 14, 10, 30, 14, 8, 16]
+    for idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(idx)].width = w
+    stream = io.BytesIO()
+    wb.save(stream)
+    stream.seek(0)
+    return StreamingResponse(
+        stream,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=import_template.xlsx"},
+    )
+
+
+# ── 用户 CRUD ──────────────────────────────────────────────────────────────
+class UserCreateAdmin(BaseModel):
+    email: str
+    password: str
+    nickname: Optional[str] = None
+    role: str = "student"
+
+
+class UserUpdateAdmin(BaseModel):
+    role: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+@router.post("/users")
+async def admin_create_user(
+    body: UserCreateAdmin,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a user (ADMIN only)."""
+    require_admin(current_user)
+    if body.role not in (UserRole.ADMIN.value, UserRole.STUDENT.value):
+        raise HTTPException(status_code=400, detail="Invalid role")
+    existing = await db.execute(select(User).where(User.email == body.email))
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Email already registered")
+    try:
+        user = User(
+            email=body.email,
+            password=get_password_hash(body.password),
+            nickname=body.nickname,
+            role=UserRole(body.role),
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+        return {"id": user.id, "email": user.email, "role": user.role.value, "is_active": user.is_active}
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to create user: %s" % str(e))
+
+
+@router.patch("/users/{user_id}")
+async def admin_update_user(
+    user_id: str,
+    body: UserUpdateAdmin,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin(current_user)
+    res = await db.execute(select(User).where(User.id == user_id))
+    user = res.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if body.role is not None:
+        if body.role not in (UserRole.ADMIN.value, UserRole.STUDENT.value):
+            raise HTTPException(status_code=400, detail="Invalid role")
+        user.role = UserRole(body.role)
+    if body.is_active is not None:
+        user.is_active = body.is_active
+    try:
+        await db.commit()
+        return {"id": user.id, "email": user.email, "role": user.role.value, "is_active": user.is_active}
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to update user: %s" % str(e))
+
+
+@router.delete("/users/{user_id}")
+async def admin_delete_user(
+    user_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin(current_user)
+    if user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    res = await db.execute(select(User).where(User.id == user_id))
+    user = res.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    await db.delete(user)
+    await db.commit()
+    return {"deleted": user_id}
+
+
+# ── 科目 CRUD (更新/删除) ──────────────────────────────────────────────────
+class SubjectUpdateAdmin(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+    category: Optional[str] = None
+    description: Optional[str] = None
+    year: Optional[int] = None
+    is_active: Optional[bool] = None
+    total_score: Optional[int] = None
+    pass_score: Optional[int] = None
+    weight: Optional[float] = None
+
+
+@router.patch("/subjects/{subject_id}")
+async def admin_update_subject(
+    subject_id: str,
+    body: SubjectUpdateAdmin,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin(current_user)
+    res = await db.execute(select(Subject).where(Subject.id == subject_id))
+    subj = res.scalar_one_or_none()
+    if not subj:
+        raise HTTPException(status_code=404, detail="Subject not found")
+    if body.code is not None and body.code != subj.code:
+        dup = await db.execute(select(Subject).where(Subject.code == body.code, Subject.id != subject_id))
+        if dup.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Subject code already exists")
+        subj.code = body.code
+    if body.category is not None:
+        try:
+            subj.category = SubjectCategory(body.category)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid category. Valid: %s" % str([c.value for c in SubjectCategory]))
+    for f in ("name", "description", "year", "is_active", "total_score", "pass_score", "weight"):
+        v = getattr(body, f)
+        if v is not None:
+            setattr(subj, f, v)
+    try:
+        await db.commit()
+        await db.refresh(subj)
+        return {"id": subj.id, "name": subj.name, "code": subj.code, "category": subj.category.value,
+                "year": subj.year, "total_score": subj.total_score, "pass_score": subj.pass_score,
+                "is_active": subj.is_active, "weight": subj.weight}
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to update subject: %s" % str(e))
+
+
+@router.delete("/subjects/{subject_id}")
+async def admin_delete_subject(
+    subject_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin(current_user)
+    res = await db.execute(select(Subject).where(Subject.id == subject_id))
+    subj = res.scalar_one_or_none()
+    if not subj:
+        raise HTTPException(status_code=404, detail="Subject not found")
+    await db.delete(subj)
+    await db.commit()
+    return {"deleted": subject_id}
+
+
+# ── 题目 CRUD (更新/删除) ──────────────────────────────────────────────────
+class QuestionUpdateAdmin(BaseModel):
+    subject_id: Optional[str] = None
+    type: Optional[str] = None
+    difficulty: Optional[str] = None
+    content: Optional[str] = None
+    options: Optional[Any] = None
+    answer: Optional[str] = None
+    analysis: Optional[str] = None
+    knowledge_point_id: Optional[str] = None
+    source: Optional[str] = None
+    year: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
+@router.patch("/questions/{question_id}")
+async def admin_update_question(
+    question_id: str,
+    body: QuestionUpdateAdmin,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin(current_user)
+    res = await db.execute(select(Question).where(Question.id == question_id))
+    q = res.scalar_one_or_none()
+    if not q:
+        raise HTTPException(status_code=404, detail="Question not found")
+    if body.subject_id is not None:
+        sres = await db.execute(select(Subject).where(Subject.id == body.subject_id))
+        if not sres.scalar_one_or_none():
+            raise HTTPException(status_code=404, detail="Subject not found")
+        q.subject_id = body.subject_id
+    if body.type is not None:
+        if body.type not in [t.value for t in QuestionType]:
+            raise HTTPException(status_code=400, detail="Invalid type")
+        q.type = body.type
+    if body.difficulty is not None:
+        if body.difficulty not in [d.value for d in Difficulty]:
+            raise HTTPException(status_code=400, detail="Invalid difficulty")
+        q.difficulty = body.difficulty
+    for f in ("content", "options", "answer", "analysis", "knowledge_point_id", "source", "year", "is_active"):
+        v = getattr(body, f)
+        if v is not None:
+            setattr(q, f, v)
+    try:
+        await db.commit()
+        await db.refresh(q)
+        return _serialize_question(q)
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to update question: %s" % str(e))
+
+
+@router.delete("/questions/{question_id}")
+async def admin_delete_question(
+    question_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin(current_user)
+    res = await db.execute(select(Question).where(Question.id == question_id))
+    q = res.scalar_one_or_none()
+    if not q:
+        raise HTTPException(status_code=404, detail="Question not found")
+    await db.delete(q)
+    await db.commit()
+    return {"deleted": question_id}
+

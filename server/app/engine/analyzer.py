@@ -77,8 +77,10 @@ class WeakPointAnalyzer:
         if not answers and not solutions:
             return []
 
+        # 批量预加载题目（含知识点外键），避免逐条查询（N+1）
+        qmap = await self._load_questions_map(answers, solutions)
         # 按知识点聚合统计（合并两类来源）
-        kp_stats = await self._aggregate_knowledge_point_stats(answers, solutions)
+        kp_stats = self._aggregate_knowledge_point_stats(answers, solutions, qmap)
 
         # 计算优先级分数
         weak_points = await self._calculate_priority_scores(kp_stats)
@@ -88,17 +90,86 @@ class WeakPointAnalyzer:
 
         return weak_points
 
-    async def _aggregate_knowledge_point_stats(
+    async def analyze_weak_points_by_subjects(
+        self,
+        user_id: UUID,
+        subject_ids: List[UUID],
+        days: int = 30,
+    ) -> List[Dict[str, Any]]:
+        """分析指定多个科目的薄弱知识点（按 Question.subject_id 过滤）。
+
+        与 analyze_user_weak_points 不同，本方法按题目的所属科目精确限定范围，
+        适用于「针对本次测试所考科目」生成复学方案。
+        """
+        if not subject_ids:
+            return []
+        answers_result = await self.db.execute(
+            select(TestAnswer)
+            .join(TestSession, TestAnswer.test_session_id == TestSession.id)
+            .join(Question, TestAnswer.question_id == Question.id)
+            .where(
+                TestSession.user_id == user_id,
+                TestSession.status == "completed",
+                Question.subject_id.in_(subject_ids),
+            )
+        )
+        answers = answers_result.scalars().all()
+
+        sol_result = await self.db.execute(
+            select(UserSolution)
+            .join(Question, UserSolution.question_id == Question.id)
+            .where(
+                UserSolution.user_id == str(user_id),
+                UserSolution.is_correct.isnot(None),
+                Question.subject_id.in_(subject_ids),
+            )
+        )
+        solutions = sol_result.scalars().all()
+
+        if not answers and not solutions:
+            return []
+
+        qmap = await self._load_questions_map(answers, solutions)
+        kp_stats = self._aggregate_knowledge_point_stats(answers, solutions, qmap)
+        weak_points = await self._calculate_priority_scores(kp_stats)
+        weak_points.sort(key=lambda x: x["priority_score"], reverse=True)
+        return weak_points
+
+    async def _load_questions_map(
+        self, *id_lists: List[Any]
+    ) -> Dict[str, Question]:
+        """批量加载题目（含知识点外键），返回 {str(question_id): Question}。
+
+        避免 _aggregate_knowledge_point_stats 中逐条查询导致的 N+1 性能问题。
+        """
+        ids: set = set()
+        for lst in id_lists:
+            for item in lst:
+                qid = getattr(item, "question_id", None)
+                if qid is not None:
+                    ids.add(qid)
+        if not ids:
+            return {}
+        result = await self.db.execute(
+            select(Question).where(Question.id.in_(ids))
+        )
+        return {str(q.id): q for q in result.scalars().all()}
+
+    def _aggregate_knowledge_point_stats(
         self,
         answers: List[TestAnswer],
         solutions: List[UserSolution],
+        qmap: Dict[str, Question],
     ) -> Dict[str, Dict[str, Any]]:
-        """聚合每个知识点的统计数据（合并系统判分作答与学生自评解答）。"""
+        """聚合每个知识点的统计数据（合并系统判分作答与学生自评解答）。
+
+        qmap: 预先批量加载的 {str(question_id): Question}，避免逐条查询。
+        """
         kp_stats: Dict[str, Dict[str, Any]] = {}
 
         # 1) 系统判分作答（TestAnswer）
         for answer in answers:
-            question = await self._get_question(answer.question_id)
+            question = qmap.get(str(answer.question_id))
             if not question or not question.knowledge_point_id:
                 continue
             kp_id = question.knowledge_point_id
@@ -106,7 +177,7 @@ class WeakPointAnalyzer:
 
         # 2) 学生自评解答（UserSolution，无 score 字段）
         for sol in solutions:
-            question = await self._get_question(sol.question_id)
+            question = qmap.get(str(sol.question_id))
             if not question or not question.knowledge_point_id:
                 continue
             if sol.is_correct is None:
@@ -115,13 +186,6 @@ class WeakPointAnalyzer:
             self._bump(kp_stats, kp_id, is_correct=bool(sol.is_correct), score=None)
 
         return kp_stats
-
-    async def _get_question(self, question_id: Any) -> Optional[Question]:
-        """按题目 ID 取题目（含知识点外键）。"""
-        result = await self.db.execute(
-            select(Question).where(Question.id == question_id)
-        )
-        return result.scalar_one_or_none()
 
     @staticmethod
     def _bump(

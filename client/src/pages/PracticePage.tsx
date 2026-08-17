@@ -161,27 +161,7 @@ export default function PracticePage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [showConfirm, setShowConfirm] = useState(false)
-  const [setupPhase, setSetupPhase] = useState(true)
-  const [setupLoading, setSetupLoading] = useState(false)
-  const [setupError, setSetupError] = useState<string | null>(null)
-  const [availableSubjects, setAvailableSubjects] = useState<Subject[]>([])
   const [practiceMode, setPracticeMode] = useState<'PRACTICE' | 'MOCK_EXAM' | 'CHAPTER_TEST'>('MOCK_EXAM')
-  const [practiceSubject, setPracticeSubject] = useState<string>('')
-  // 多科目配置（setupPhase）
-  const [setupSubjects, setSetupSubjects] = useState<Subject[]>([])
-  const [setupSubjectMap, setSetupSubjectMap] = useState<Record<string, Subject>>({})
-  const [setupSubjectCountMap, setSetupSubjectCountMap] = useState<Record<string, number>>({})
-  const [setupMajorCategory, setSetupMajorCategory] = useState<string>('engineering')
-  const [setupEnglishOn, setSetupEnglishOn] = useState(true)
-  const [setupEnglishType, setSetupEnglishType] = useState<'english_1' | 'english_2'>('english_1')
-  const [setupDegreeType, setSetupDegreeType] = useState<'academic' | 'professional'>('academic')  // 学硕 / 专硕
-  const [setupMathOn, setSetupMathOn] = useState(true)
-  const [setupMathType, setSetupMathType] = useState<'math_1' | 'math_2' | 'math_3'>('math_1')
-  const [setupSpecializedSelected, setSetupSpecializedSelected] = useState<string>('')
-  const [setupLoadingSubjects, setSetupLoadingSubjects] = useState(false)
-  const [practiceCount, setPracticeCount] = useState(10)
-  // 插页：已选入本次测试的科目列表（含状态：pending / done）
-  const [setupSessionSubjects, setSetupSessionSubjects] = useState<{id: string; name: string; done: boolean}[]>([])
 
   const [answers, setAnswers] = useState<Record<string, any>>({})
   const [savedAnswers, setSavedAnswers] = useState<Record<string, boolean>>({})
@@ -264,46 +244,20 @@ export default function PracticePage() {
     startGroupTimer()
   }
 
-  // setupPhase 加载科目列表
+  // 加载科目列表（用于直接访问 /practice 时的降级）
   useEffect(() => {
-    if (!setupPhase) return
-    if (setupSubjects.length > 0) return
-    setSetupLoadingSubjects(true)
+    if (subjectMap && Object.keys(subjectMap).length > 0) return
+    setLoading(true)
     getSubjects()
       .then(subs => {
-        const active = subs.filter((s: Subject) => s.is_active !== false)
-        setSetupSubjects(active)
         const map: Record<string, Subject> = {}
-        for (const s of active) map[s.id] = s
-        setSetupSubjectMap(map)
-        return active
+        for (const s of subs) map[s.id] = s
+        setSubjectMap(map)
+        return map
       })
-      .then((subs: Subject[]) =>
-        Promise.all(
-          (subs || []).map(async (s: Subject) => {
-            try {
-              const count = await getQuestionCount(s.id)
-              return { id: s.id, count }
-            } catch { return { id: s.id, count: 0 } }
-          })
-        )
-      )
-      .then(counts => {
-        const m: Record<string, number> = {}
-        for (const { id, count } of counts) m[id] = count
-        setSetupSubjectCountMap(m)
-      })
-      .catch(() => {})
-      .finally(() => setSetupLoadingSubjects(false))
-  }, [setupPhase])
-
-  // subjectMap 就绪时设置默认勾选
-  useEffect(() => {
-    if (Object.keys(setupSubjectMap).length === 0) return
-    // 政治默认勾选（固定）
-    const polId = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'political')?.id
-    if (polId) setSetupSpecializedSelected(prev => prev === '' ? polId : prev)
-  }, [setupSubjectMap])
+      .catch(() => setLoadError('加载科目列表失败，请从首页重新开始'))
+      .finally(() => setLoading(false))
+  }, [])
 
   useEffect(() => {
     const loadTest = async () => {
@@ -351,7 +305,6 @@ export default function PracticePage() {
           setCurrentIdxInGroup(0)
           setGroupTimeLeft(GROUP_TIME_LIMIT)
           startGroupTimer()
-          setSetupPhase(false)
           setLoading(false)
           return
         }
@@ -362,14 +315,12 @@ export default function PracticePage() {
           const sMap: Record<string, Subject> = {}
           for (const s of (Object.values(detail.subjects || {}) as any[])) sMap[s.id] = s
           initTestData(detail, apiSession, sMap)
-          setSetupPhase(false)
           setLoading(false)
           return
         }
 
-        setSetupPhase(true)
-        const subs = await getSubjects()
-        setAvailableSubjects(subs || [])
+        // 无 session state，无进行中 session → 重定向首页
+        navigate('/')
       } catch (e: any) {
         setLoadError(e?.response?.data?.detail || e?.message || String(e))
       } finally {
@@ -380,27 +331,7 @@ export default function PracticePage() {
     return () => clearAllTimers()
   }, [])
 
-  const handleStartPractice = async () => {
-    setSetupLoading(true)
-    setSetupError(null)
-    try {
-      const started = await startTest({
-        mode: practiceMode,
-        subject_id: practiceSubject || undefined,
-        question_count: practiceCount,
-        shuffle: true,
-      })
-      const detail = await getSessionDetail(started.id)
-      const sMap: Record<string, Subject> = {}
-      for (const s of ((detail.subjects as unknown) as any[] || [])) sMap[s.id] = s
-      initTestData(detail, started, sMap)
-      setSetupPhase(false)
-    } catch (e: any) {
-      setSetupError(e?.response?.data?.detail || e?.message || String(e))
-    } finally {
-      setSetupLoading(false)
-    }
-  }
+  // handleStartPractice removed — start from HomePage
 
   const saveAnswer = async (questionId: string, value: string) => {
     if (!session) return
@@ -435,8 +366,6 @@ export default function PracticePage() {
     setShowConfirm(false)
     setSubmitError(null)
     try {
-      // 标记所有未完成的科目为已完成（插页状态同步）
-      setSetupSessionSubjects(prev => prev.map(s => ({ ...s, done: true })))
       const pending: Promise<void>[] = []
       Object.entries(answers).forEach(([qid, val]) => {
         if (!savedAnswers[qid]) {
@@ -454,13 +383,8 @@ export default function PracticePage() {
 
   // 进入下一科：退出分析页，重置本科计时
   const advanceToNextGroup = () => {
-    // 标记当前科为已完成（插页状态同步）
+    // advanceToNextGroup: no setupPhase state to sync
     const curSubj = subjectGroups[currentGroupIdx]?.subject
-    if (curSubj) {
-      setSetupSessionSubjects(prev =>
-        prev.map(s => s.id === curSubj.id ? { ...s, done: true } : s)
-      )
-    }
     setReviewGroupIdx(null)
     const nextIdx = currentGroupIdx + 1
     if (nextIdx < subjectGroups.length) {
@@ -798,7 +722,7 @@ export default function PracticePage() {
               </Stack>
             )}
 
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 2 }}>
               <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                 <Button variant="outlined" size="small" startIcon={<DownloadIcon />} onClick={exportReviewCSV}>导出 CSV</Button>
                 <Button variant="outlined" size="small" startIcon={<DownloadIcon />} onClick={exportReviewJSON}>导出 JSON</Button>
@@ -812,427 +736,26 @@ export default function PracticePage() {
                 {isLastReview ? '提交测试' : '继续下一科 →'}
               </Button>
             </Box>
+            {/* 右下角：返回配置页 */}
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Button
+                variant="outlined"
+                size="large"
+                onClick={() => {
+                  navigate('/')
+                }}
+              >
+                返回首页
+              </Button>
+            </Box>
           </Paper>
         </Container>
       </Box>
     )
   }
 
-  if (setupPhase) {
-    // 多科目配置
-    const MODE_OPTIONS = [
-      { value: 'PRACTICE',     label: '专项练习', desc: '针对薄弱知识点强化训练' },
-      { value: 'CHAPTER_TEST', label: '章节测试', desc: '按章节检验学习效果' },
-      { value: 'MOCK_EXAM',    label: '模拟考试', desc: '全真模拟，感受考试节奏' },
-    ]
-    const COUNT_OPTIONS = [5, 10, 15, 20, 30]
-    const COUNT_SUBJECTS = [3, 5, 10]
+  // setupPhase block removed - start from HomePage
 
-    // 公共课（固定显示）
-    const polSubject = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'political')
-    const engSubject = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'english')
-    const mathSubject = Object.values(setupSubjectMap).find((s: Subject) => s.category === 'math')
-
-    // 专业课（按专业类型联动）
-    const SPEC_CODES: Record<string, string[]> = {
-      engineering: ['computer_408'],
-      business:    ['396', '199', '431'],
-      liberal:    ['law_base'],
-      other:      ['396', '199'],
-    }
-    const specSubjects = (SPEC_CODES[setupMajorCategory] || [])
-      .map(code => Object.values(setupSubjectMap).find((s: Subject) => s.code === code))
-      .filter(Boolean) as Subject[]
-    const specSubjectsWithCount = specSubjects.filter((s: Subject) => (setupSubjectCountMap[s.id] || 0) > 0)
-
-    const toggleSpec = (id: string) => {
-      setSetupSpecializedSelected(prev => prev === id ? '' : id)
-    }
-
-    const buildActiveIds = (): string[] => {
-      const ids: string[] = []
-      if (polSubject) ids.push(polSubject.id)
-      if (engSubject && setupEnglishOn) ids.push(engSubject.id)
-      if (mathSubject && setupMathOn) ids.push(mathSubject.id)
-      // 专业课单选
-      if (setupSpecializedSelected) ids.push(setupSpecializedSelected)
-      return [...new Set(ids)]
-    }
-
-    const totalCount = buildActiveIds().reduce((sum, id) => sum + (setupSubjectCountMap[id] || 0), 0)
-
-    const handleStart = async () => {
-      setSetupLoading(true)
-      setSetupError(null)
-      try {
-        const activeIds = buildActiveIds()
-        if (activeIds.length === 0) { setSetupError('请至少选择一个科目'); setSetupLoading(false); return }
-        // 按科题量参考考研题型结构（受题库可用量约束）
-        const perCounts: Record<string, number> = {}
-        for (const id of activeIds) {
-          const sub = setupSubjectMap[id]
-          if (sub) perCounts[id] = planCountForSubject(sub, setupSubjectCountMap[id] || 0)
-        }
-        const started = await startTest({
-          mode: practiceMode,
-          subject_ids: activeIds,
-          per_subject_question_counts: perCounts,
-          shuffle: true,
-        })
-        const detail = await getSessionDetail(started.id)
-        const sMap: Record<string, Subject> = {}
-        for (const s of (Object.values(detail.subjects || {}) as any[])) sMap[s.id] = s
-        initTestData(detail, started, sMap)
-        setSetupPhase(false)
-      } catch (e: any) {
-        setSetupError(e?.response?.data?.detail || e?.message || String(e))
-      } finally {
-        setSetupLoading(false)
-      }
-    }
-
-    // 插页：单科开始测试（仅测一科）
-    const handleStartSingle = async (subjectId: string) => {
-      setSetupLoading(true)
-      setSetupError(null)
-      try {
-        const perCounts: Record<string, number> = {}
-        const sub = setupSubjectMap[subjectId]
-        if (sub) perCounts[subjectId] = planCountForSubject(sub, setupSubjectCountMap[subjectId] || 0)
-        const started = await startTest({
-          mode: practiceMode,
-          subject_ids: [subjectId],
-          per_subject_question_counts: perCounts,
-          shuffle: true,
-        })
-        const detail = await getSessionDetail(started.id)
-        const sMap: Record<string, Subject> = {}
-        for (const s of (Object.values(detail.subjects || {}) as any[])) sMap[s.id] = s
-        // 清空插页状态，进入答题流程
-        setSetupSessionSubjects([])
-        initTestData(detail, started, sMap)
-        setSetupPhase(false)
-      } catch (e: any) {
-        setSetupError(e?.response?.data?.detail || e?.message || String(e))
-      } finally {
-        setSetupLoading(false)
-      }
-    }
-
-    const MAJOR_CATS = [
-      { value: 'engineering', label: '理工类' },
-      { value: 'business',    label: '经管类' },
-      { value: 'liberal',     label: '文科类' },
-      { value: 'other',      label: '其他专业' },
-    ]
-
-    return (
-      <Box sx={{ minHeight: '100vh', bgcolor: '#f5f5f5', py: 4 }}>
-        <Container maxWidth="md">
-          <Typography variant="h4" gutterBottom>配置测试</Typography>
-          <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-            选择专业类型和科目，开始你的测试
-          </Typography>
-          {setupError && <Alert severity="error" sx={{ mb: 2 }}>{setupError}</Alert>}
-          <Paper sx={{ p: 3, mb: 3 }}>
-            {/* 学硕 / 专硕 切换 —— 驱动英语（一）/（二）联动 */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>报考类型</Typography>
-              <ToggleButtonGroup
-                size="small"
-                exclusive
-                value={setupDegreeType}
-                onChange={(_e, val) => {
-                  if (!val) return
-                  setSetupDegreeType(val as 'academic' | 'professional')
-                  // 学位切换 → 英语联动（学硕→英一 / 专硕→英二），可手动覆盖
-                  if (setupEnglishOn) setSetupEnglishType(val === 'academic' ? 'english_1' : 'english_2')
-                }}
-                aria-label="报考类型（学硕/专硕）"
-              >
-                <ToggleButton value="academic">学硕（学术学位）</ToggleButton>
-                <ToggleButton value="professional">专硕（专业学位）</ToggleButton>
-              </ToggleButtonGroup>
-            </Box>
-            <Divider sx={{ mb: 2 }} />
-
-            {/* 公共课 */}
-            <Typography fontWeight="bold" sx={{ mb: 1.5 }}>公共课（已默认勾选）</Typography>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2.5 }}>
-              {/* 政治：固定，不可取消 */}
-              <Paper sx={{ p: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', bgcolor: '#f0f0f0', border: '1px solid', borderColor: 'divider' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Checkbox checked={true} disabled size="small" />
-                  <Typography>{polSubject?.name || '考研政治'}</Typography>
-                  <Chip label={`${setupSubjectCountMap[polSubject?.id || ''] || 0} 题`} size="small" />
-                </Box>
-                <Typography variant="caption" color="text.secondary">必考</Typography>
-              </Paper>
-
-              {/* 英语 */}
-              <Paper sx={{ p: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: setupEnglishOn ? '1px solid' : '1px solid', borderColor: setupEnglishOn ? 'primary.main' : 'divider', bgcolor: setupEnglishOn ? '#e3f2fd' : 'transparent' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Checkbox
-                    checked={setupEnglishOn}
-                    onChange={e => { setSetupEnglishOn(e.target.checked); if (e.target.checked && !engSubject) {} }}
-                    size="small"
-                  />
-                  <Typography sx={{ color: setupEnglishOn ? 'text.primary' : 'text.disabled' }}>{engSubject?.name || '考研英语'}</Typography>
-                  <Chip label={`${setupSubjectCountMap[engSubject?.id || ''] || 0} 题`} size="small" />
-                </Box>
-                {setupEnglishOn && (
-                  <FormControl size="small" sx={{ minWidth: 100 }}>
-                    <Select
-                      value={setupEnglishType}
-                      onChange={e => setSetupEnglishType(e.target.value as 'english_1' | 'english_2')}
-                    >
-                      <MenuItem value="english_1">英语（一）</MenuItem>
-                      <MenuItem value="english_2">英语（二）</MenuItem>
-                    </Select>
-                    <FormHelperText sx={{ mt: 0, fontSize: '0.7rem', ml: 0 }}>学硕多考英语（一），专硕多考英语（二），以招生单位为准</FormHelperText>
-                  </FormControl>
-                )}
-              </Paper>
-
-              {/* 数学 */}
-              <Paper sx={{ p: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: '1px solid', borderColor: setupMathOn ? 'primary.main' : 'divider', bgcolor: setupMathOn ? '#e3f2fd' : 'transparent' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Checkbox
-                    checked={setupMathOn}
-                    onChange={e => { setSetupMathOn(e.target.checked) }}
-                    size="small"
-                  />
-                  <Typography sx={{ color: setupMathOn ? 'text.primary' : 'text.disabled' }}>
-                    {mathSubject?.name || '考研数学'}
-                    {setupMajorCategory === 'liberal' && <Typography component="span" variant="caption" color="text.secondary">（文科类不考）</Typography>}
-                    {setupMajorCategory === 'other' && <Typography component="span" variant="caption" color="text.secondary">（该类专业不考）</Typography>}
-                  </Typography>
-                  <Chip label={`${setupSubjectCountMap[mathSubject?.id || ''] || 0} 题`} size="small" />
-                </Box>
-                {setupMathOn && (
-                  <FormControl size="small" sx={{ minWidth: 120 }}>
-                    <Select
-                      value={setupMathType}
-                      onChange={e => setSetupMathType(e.target.value as 'math_1' | 'math_2' | 'math_3')}
-                    >
-                      <MenuItem value="math_1" disabled={setupMajorCategory !== 'engineering'}>
-                        数学（一）{setupMajorCategory !== 'engineering' ? '(本专业不考)' : ''}
-                      </MenuItem>
-                      <MenuItem value="math_2" disabled={setupMajorCategory !== 'engineering'}>
-                        数学（二）{setupMajorCategory !== 'engineering' ? '(本专业不考)' : ''}
-                      </MenuItem>
-                      <MenuItem value="math_3" disabled={setupMajorCategory === 'engineering'}>
-                        数学（三）{setupMajorCategory === 'engineering' ? '(本专业不考)' : ''}
-                      </MenuItem>
-                    </Select>
-                  </FormControl>
-                )}
-              </Paper>
-            </Box>
-
-            {/* 专业课（专业类型下拉 + 专业课下拉列表） */}
-            <Typography fontWeight="bold" sx={{ mb: 1.5 }}>专业课</Typography>
-
-            {/* 专业类型：原“请选择你的专业类型”移入此处，改为下拉列表 */}
-            <FormControl fullWidth sx={{ mb: 2 }}>
-              <InputLabel>专业类型</InputLabel>
-              <Select
-                value={setupMajorCategory}
-                label="专业类型"
-                onChange={e => {
-                  const v = e.target.value
-                  setSetupMajorCategory(v)
-                  setSetupSpecializedSelected('')
-                  setSetupMathOn(v !== 'liberal' && v !== 'other')
-                  setSetupMathType(v === 'business' ? 'math_3' : 'math_1')
-                  setSetupEnglishOn(true)
-                  setSetupEnglishType(setupDegreeType === 'academic' ? 'english_1' : 'english_2')
-                }}
-              >
-                {MAJOR_CATS.map(cat => <MenuItem key={cat.value} value={cat.value}>{cat.label}</MenuItem>)}
-              </Select>
-            </FormControl>
-
-            {/* 专业课：下拉列表选择要测试的专业（可多选） */}
-            {specSubjectsWithCount.length > 0 ? (
-              <FormControl fullWidth sx={{ mb: 3 }}>
-                <InputLabel>选择专业课（可多选）</InputLabel>
-                <Select
-                  value={setupSpecializedSelected}
-                  label="选择专业课"
-                  onChange={e => setSetupSpecializedSelected(e.target.value as string)}
-                >
-                  {specSubjectsWithCount.map((s: Subject) => (
-                    <MenuItem key={s.id} value={s.id}>
-                      <Checkbox checked={setupSpecializedSelected.includes(s.id)} size="small" />
-                      <ListItemText primary={s.name} secondary={`${setupSubjectCountMap[s.id] || 0} 题可用`} />
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            ) : (
-              <Alert severity="info" sx={{ mb: 3 }}>当前专业类型暂无可选专业课（不影响公共课测试）</Alert>
-            )}
-
-            <Divider sx={{ mb: 2 }} />
-
-            {/* 模式与题量 */}
-            <FormControl component="fieldset" sx={{ mb: 2 }}>
-              <FormLabel component="legend" sx={{ fontWeight: 'bold', mb: 1 }}>练习模式</FormLabel>
-              <RadioGroup value={practiceMode} onChange={e => setPracticeMode(e.target.value as any)}>
-                {MODE_OPTIONS.map(opt => (
-                  <Paper key={opt.value} sx={{ p: 1.5, mb: 1, border: '1px solid', borderColor: practiceMode === opt.value ? 'primary.main' : 'divider' }}>
-                    <FormControlLabel value={opt.value} control={<Radio />} label={<Box><Typography fontWeight="bold">{opt.label}</Typography><Typography variant="caption" color="text.secondary">{opt.desc}</Typography></Box>} />
-                  </Paper>
-                ))}
-              </RadioGroup>
-            </FormControl>
-
-            <Typography fontWeight="bold" sx={{ mb: 1 }}>每科题量（参考考研题型结构）</Typography>
-            <Alert severity="info" sx={{ mb: 2 }}>
-              各科目将按下列考研真实题型与题量抽取（受题库可用量约束，不足时以实际可用题量为准）。
-            </Alert>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 3 }}>
-              {buildActiveIds().map(id => {
-                const sub = setupSubjectMap[id]
-                if (!sub) return null
-                const plan = getKaoyanPlan(sub)
-                const avail = setupSubjectCountMap[id] || 0
-                const cnt = planCountForSubject(sub, avail)
-                return (
-                  <Paper key={id} variant="outlined" sx={{ p: 1.5 }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Typography fontWeight="bold">{sub.name}</Typography>
-                      <Chip
-                        label={`约 ${cnt} 题${avail < cnt ? `（可用${avail}）` : ''}`}
-                        size="small"
-                        color={avail >= cnt ? 'success' : 'warning'}
-                        variant="outlined"
-                      />
-                    </Box>
-                    <Typography variant="caption" color="text.secondary">
-                      {plan.types.map(t => `${t.name} ${t.count}`).join(' · ')}
-                    </Typography>
-                  </Paper>
-                )
-              })}
-            </Box>
-
-            {/* 摘要 + 插页：每科独立开始按钮 */}
-            {totalCount > 0 && setupSessionSubjects.length === 0 && (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                已选 {buildActiveIds().length} 个科目，共约 <strong>{totalCount}</strong> 题
-              </Alert>
-            )}
-
-            {/* ── 插页：按科独立开始（setupSessionSubjects 非空时渲染）────────── */}
-            {setupSessionSubjects.length > 0 ? (
-              <Box>
-                <Alert severity="success" sx={{ mb: 2 }}>
-                  已选择 <strong>{setupSessionSubjects.length}</strong> 个科目，依次点击各科「开始测试」进行测试
-                </Alert>
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mb: 3 }}>
-                  {setupSessionSubjects.map((subj, i) => (
-                    <Paper
-                      key={subj.id}
-                      variant="outlined"
-                      sx={{
-                        p: 2,
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        borderColor: subj.done ? 'success.main' : 'divider',
-                        bgcolor: subj.done ? 'rgba(46,125,50,0.04)' : 'transparent',
-                      }}
-                    >
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                        <Typography
-                          sx={{
-                            width: 28,
-                            height: 28,
-                            borderRadius: '50%',
-                            bgcolor: subj.done ? 'success.main' : 'primary.main',
-                            color: 'white',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '0.8rem',
-                            fontWeight: 'bold',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {subj.done ? '✓' : i + 1}
-                        </Typography>
-                        <Box>
-                          <Typography fontWeight="bold" color={subj.done ? 'text.disabled' : 'text.primary'}>
-                            {subj.name}
-                          </Typography>
-                          {subj.done && (
-                            <Typography variant="caption" color="success.main">测试完毕</Typography>
-                          )}
-                        </Box>
-                      </Box>
-                      {subj.done ? (
-                        <Chip label="测试完毕" color="success" size="small" />
-                      ) : (
-                        <Button
-                          variant="contained"
-                          size="small"
-                          onClick={() => handleStartSingle(subj.id)}
-                          disabled={setupLoading}
-                          startIcon={setupLoading ? <CircularProgress size={14} /> : null}
-                        >
-                          {setupLoading ? '启动中…' : '开始测试'}
-                        </Button>
-                      )}
-                    </Paper>
-                  ))}
-                </Box>
-                {/* 全部完成 → 查看总结果 */}
-                {setupSessionSubjects.length > 0 && setupSessionSubjects.every(s => s.done) && (
-                  <Alert severity="success" sx={{ mt: 1 }}>
-                    <Typography variant="body2" fontWeight="bold" sx={{ mb: 0.5 }}>
-                      全部科目测试完毕！
-                    </Typography>
-                    <Button
-                      variant="contained"
-                      color="success"
-                      size="large"
-                      fullWidth
-                      onClick={() => navigate(`/test-result/${session?.id}`, { state: { sessionId: session?.id } })}
-                      sx={{ mt: 1 }}
-                    >
-                      查看复习学习计划和分析
-                    </Button>
-                  </Alert>
-                )}
-              </Box>
-            ) : (
-              /* 未进入插页 → 显示摘要并点击后进入插页 */
-              totalCount > 0 && (
-                <Button
-                  variant="contained"
-                  size="large"
-                  fullWidth
-                  onClick={() => {
-                    const subs = buildActiveIds().map(id => {
-                      const s = setupSubjectMap[id]
-                      return s ? { id: s.id, name: s.name, done: false } : null
-                    }).filter(Boolean) as {id: string; name: string; done: boolean}[]
-                    setSetupSessionSubjects(subs)
-                  }}
-                  disabled={setupLoading || buildActiveIds().length === 0}
-                >
-                  下一步：选择测试顺序
-                </Button>
-              )
-            )}
-          </Paper>
-          <Button variant="text" onClick={() => navigate('/')} sx={{ mt: 1 }}>← 返回首页</Button>
-        </Container>
-      </Box>
-    )
-  }
 
   if (loading) {
     return (

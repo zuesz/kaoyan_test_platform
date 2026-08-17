@@ -6,6 +6,8 @@ from typing import Optional
 
 from app.core.database import get_db
 from app.models.subject import KnowledgePoint
+from app.models.user import User
+from app.api.deps import require_admin
 from app.models.question import Question
 
 router = APIRouter(prefix="/knowledge-points", tags=["KnowledgePoints"])
@@ -55,3 +57,39 @@ async def list_knowledge_points(
         }
         for kp, qc in rows
     ]
+
+@router.post('', status_code=201)
+async def create_knowledge_point(
+    subject_id: str,
+    name: str,
+    level: int = 1,
+    importance: int = 3,
+    frequency: int = 1,
+    code: Optional[str] = None,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a new knowledge point (admin only)."""
+    kp = KnowledgePoint(
+        subject_id=subject_id,
+        name=name,
+        level=level,
+        importance=importance,
+        frequency=frequency,
+        code=code,
+    )
+    db.add(kp)
+    await db.commit()
+    await db.refresh(kp)
+    return {
+        'id': kp.id,
+        'subject_id': kp.subject_id,
+        'name': kp.name,
+        'code': kp.code,
+        'level': kp.level,
+        'importance': kp.importance,
+        'frequency': kp.frequency,
+        'question_count': 0,
+        'is_active': kp.is_active,
+    }
+

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import {
   Container,
   Box,
@@ -53,6 +53,7 @@ import {
   PHASE_CONFIG,
   TASK_TYPE_CONFIG,
 } from '../services/studyPlanService'
+import { getSubjects } from '../services/subjectService'
 
 function addDays(iso: string, days: number): string {
   const d = new Date(iso + 'T00:00:00')
@@ -70,6 +71,7 @@ function actionColor(label?: string): { bg: string; fg: string } {
 
 export default function StudyPlanPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [loading, setLoading] = useState(true)
   const [plan, setPlan] = useState<StudyPlan | null>(null)
   const [weakPoints, setWeakPoints] = useState<WeakPoint[]>([])
@@ -79,15 +81,52 @@ export default function StudyPlanPage() {
   const [generateDialog, setGenerateDialog] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 从测试页/首页进入时，记录的「本次测试科目」，用于限定复习方案范围
+  const [scopeIds, setScopeIds] = useState<string[] | null>(null)
+  const [scopeNames, setScopeNames] = useState<string[]>([])
 
   useEffect(() => {
     loadPlan()
   }, [])
 
+  // 解析本次测试科目名称，用于范围提示
+  useEffect(() => {
+    if (!scopeIds || scopeIds.length === 0) return
+    getSubjects()
+      .then((subs: any[]) => {
+        const m: Record<string, string> = {}
+        subs.forEach((s: any) => { m[s.id] = s.name })
+        setScopeNames(scopeIds.map(id => m[id] || id))
+      })
+      .catch(() => setScopeNames(scopeIds.map(id => id)))
+  }, [scopeIds])
+
   const loadPlan = async () => {
     setLoading(true)
     setError(null)
     try {
+      // 从测试结果页/首页进入：按本次所测科目生成复学方案（始终按限定科目生成，避免混入其他科目）
+      const scopedIds: string[] | undefined = (location.state as any)?.subjectIds
+      if (scopedIds && scopedIds.length > 0) {
+        setScopeIds(scopedIds)
+        const start = new Date().toISOString().slice(0, 10)
+        const totalDays = PHASE_CONFIG['basic'].days
+        const created = await generatePlan({
+          subject_ids: scopedIds,
+          start_date: start,
+          end_date: addDays(start, totalDays - 1),
+          phase: 'basic',
+          daily_hours: dailyHours,
+          target_score: targetScore,
+        })
+        setPlan(created)
+        setWeakPoints(
+          created.weak_points && created.weak_points.length > 0
+            ? created.weak_points
+            : (await getWeakPoints()),
+        )
+        return
+      }
       const [active, wps] = await Promise.all([getActivePlan(), getWeakPoints()])
       setPlan(active)
       setWeakPoints(wps || [])
@@ -108,13 +147,15 @@ export default function StudyPlanPage() {
     try {
       const start = new Date().toISOString().slice(0, 10)
       const totalDays = PHASE_CONFIG[selectedPhase].days
-      const params = {
+      const params: any = {
         start_date: start,
         end_date: addDays(start, totalDays - 1),
         phase: selectedPhase,
         daily_hours: dailyHours,
         target_score: targetScore,
       }
+      // 若处于「本次测试科目」限定范围，重新生成仍只针对这些科目
+      if (scopeIds && scopeIds.length > 0) params.subject_ids = scopeIds
       const created = await generatePlan(params)
       setPlan(created)
       if (created.weak_points && created.weak_points.length > 0) {
@@ -197,6 +238,12 @@ export default function StudyPlanPage() {
           生成学习计划
         </Button>
       </Box>
+
+      {scopeIds && scopeIds.length > 0 && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          📚 仅展示本次测试科目（{scopeNames.length > 0 ? scopeNames.join('、') : `${scopeIds.length} 科`}）的复习方案
+        </Alert>
+      )}
 
       {!plan ? (
         <Paper sx={{ p: 4, textAlign: 'center' }}>

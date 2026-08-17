@@ -50,6 +50,7 @@ export interface StudyPlan {
 
 export interface GeneratePlanParams {
   subject_id?: string
+  subject_ids?: string[]
   start_date: string // YYYY-MM-DD
   end_date: string // YYYY-MM-DD
   phase: PlanPhase

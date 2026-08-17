@@ -18,6 +18,7 @@ from app.models.test import TestSession, TestAnswer
 from app.engine.analyzer import WeakPointAnalyzer, StudyPlanGenerator
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date as date_type, timedelta
+from uuid import UUID
 import uuid
 
 from pydantic import BaseModel
@@ -162,6 +163,7 @@ async def get_active_plan(
 class StudyPlanGenerateParams(BaseModel):
     """Parameters for auto-generating a study plan."""
     subject_id: Optional[str] = None
+    subject_ids: Optional[List[str]] = None
     target_score: float = 70.0
     start_date: date_type
     end_date: date_type
@@ -183,9 +185,14 @@ async def generate_study_plan(
     3. 若仍无记录，返 400
     """
 
-    # 0) 自动推导科目（若未指定）
-    derived_subject_id = params.subject_id
-    if not derived_subject_id:
+    # 0) 确定目标科目（支持单科 subject_id 与多科 subject_ids）
+    target_subject_ids: List[str] = list(params.subject_ids or [])
+    primary_subject_id: Optional[str] = None
+    if params.subject_id:
+        if params.subject_id not in target_subject_ids:
+            target_subject_ids.insert(0, params.subject_id)
+
+    if not target_subject_ids:
         # 优先取当前活跃计划科目
         active_plan_result = await db.execute(
             select(StudyPlan)
@@ -198,7 +205,8 @@ async def generate_study_plan(
         )
         active_plan = active_plan_result.scalar_one_or_none()
         if active_plan and active_plan.subject_id:
-            derived_subject_id = active_plan.subject_id
+            primary_subject_id = active_plan.subject_id
+            target_subject_ids = [primary_subject_id]
         else:
             # 回退：取已完成测试中作答最多的科目
             count_result = await db.execute(
@@ -225,29 +233,32 @@ async def generate_study_plan(
             )
             row = count_result.first()
             if row:
-                derived_subject_id = row[0]
+                primary_subject_id = row[0]
+                target_subject_ids = [primary_subject_id]
             else:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="暂无测试记录，请先完成一次测试后再生成学习计划",
                 )
 
+    primary_subject_id = target_subject_ids[0]
     total_days = (params.end_date - params.start_date).days + 1
 
-    # 1) 基于测试结果识别薄弱知识点
+    # 1) 基于测试结果识别薄弱知识点（按所考科目精确限定范围）
     analyzer = WeakPointAnalyzer(db)
-    weak_points = await analyzer.analyze_user_weak_points(
-        str(current_user.id), subject_id=derived_subject_id
+    weak_points = await analyzer.analyze_weak_points_by_subjects(
+        str(current_user.id), [UUID(s) for s in target_subject_ids]
     )
 
-    # 2) 若无测试数据，回退到该科目大纲知识点（按 importance*frequency 排序）
+    # 2) 若无测试数据，回退到这些科目大纲知识点（按 importance*frequency 排序）
     if not weak_points:
-        kp_result = await db.execute(
-            select(KnowledgePoint).where(
-                KnowledgePoint.subject_id == derived_subject_id,
-                KnowledgePoint.is_active == True,
+        for sid in target_subject_ids:
+            kp_result = await db.execute(
+                select(KnowledgePoint).where(
+                    KnowledgePoint.subject_id == sid,
+                    KnowledgePoint.is_active == True,
+                )
             )
-        )
         for kp in kp_result.scalars().all():
             imp = kp.importance or 1
             freq = kp.frequency or 0
@@ -289,7 +300,7 @@ async def generate_study_plan(
     # 4) 持久化计划
     plan = StudyPlan(
         user_id=str(current_user.id),
-        subject_id=derived_subject_id,
+        subject_id=primary_subject_id,
         name=f"{params.phase}阶段学习计划",
         target_score=params.target_score,
         daily_hours=params.daily_hours,

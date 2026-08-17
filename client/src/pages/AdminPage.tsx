@@ -1,8 +1,15 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
-  Container,
   Box,
+  Drawer,
+  Toolbar,
   Typography,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Divider,
   Paper,
   Card,
   CardContent,
@@ -13,12 +20,10 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  Chip,
+  TablePagination,
   Button,
-  Tab,
-  Tabs,
-  Alert,
-  LinearProgress,
+  IconButton,
+  Chip,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -28,144 +33,723 @@ import {
   MenuItem,
   InputLabel,
   FormControl,
-  IconButton,
+  Switch,
+  FormControlLabel,
+  Alert,
+  LinearProgress,
+  Tooltip,
+  Avatar,
 } from '@mui/material'
+import {
+  Dashboard as DashboardIcon,
+  People as PeopleIcon,
+  Quiz as QuizIcon,
+  Assignment as QuizIcon2,
+  School as SchoolIcon,
+  AccountTree as AccountTreeIcon,
+  CloudUpload as CloudUploadIcon,
+  Add as AddIcon,
+  Edit as EditIcon,
+  Delete as DeleteIcon,
+  Refresh as RefreshIcon,
+  CheckCircle as CheckCircleIcon,
+  Cancel as CancelIcon,
+  Logout as LogoutIcon,
+  MenuBook as MenuBookIcon,
+} from '@mui/icons-material'
 import { useNavigate } from 'react-router-dom'
 import { useSnackbar } from 'notistack'
 import {
   getAdminStats,
   getAdminUsers,
   getAdminQuestions,
-  getAdminSubjects,
+  createQuestion,
   getKnowledgePoints,
   updateQuestionKnowledgePoint,
   seedQuestions,
-  importQuestionsFile,
-  previewImport,
-  downloadImportTemplate,
   generateQuestionsFromContent,
-  batchImportGenerated,
   AdminStats,
   AdminUser,
   AdminQuestion,
   AdminSubject,
   KnowledgePoint,
-  ImportResult,
   GeneratedQuestion,
+  importQuestionsFile,
+  previewImport,
+  downloadImportTemplate,
+  batchImportGenerated,
+  ImportResult,
   ImportPreviewRow,
+  createUser,
+  updateUser,
+  deleteUser,
+  updateSubject,
+  deleteSubject,
+  updateQuestion,
+  deleteQuestion,
+  createSubject,
+  createKnowledgePoint,
 } from '../services/adminService'
+import { getSubjects } from '../services/subjectService'
+import { useAuthStore } from '../stores/authStore'
 
-interface TabPanelProps {
-  children?: React.ReactNode
-  index: number
-  value: number
+// ── Types ────────────────────────────────────────────────────────────────────
+
+type Section = 'dashboard' | 'users' | 'questions' | 'subjects' | 'knowledge' | 'import'
+
+const SECTION_META: { key: Section; label: string; icon: React.ReactNode }[] = [
+  { key: 'dashboard',   label: '仪表盘',       icon: <DashboardIcon /> },
+  { key: 'users',       label: '用户管理',       icon: <PeopleIcon /> },
+  { key: 'questions',   label: '题目管理',       icon: <QuizIcon /> },
+  { key: 'subjects',    label: '科目管理',       icon: <SchoolIcon /> },
+  { key: 'knowledge',   label: '知识点管理',      icon: <AccountTreeIcon /> },
+  { key: 'import',      label: '题库导入',       icon: <CloudUploadIcon /> },
+]
+
+const DRAWER_WIDTH = 220
+
+const QUESTION_TYPES = [
+  { value: 'single_choice',   label: '单选题' },
+  { value: 'multiple_choice', label: '多选题' },
+  { value: 'true_false',      label: '判断题' },
+  { value: 'blank_fill',      label: '填空题' },
+  { value: 'short_answer',    label: '简答题' },
+  { value: 'essay',           label: '论述题' },
+]
+
+const DIFFICULTIES = [
+  { value: 'easy',   label: '简单' },
+  { value: 'medium', label: '中等' },
+  { value: 'hard',   label: '困难' },
+]
+
+const SUBJECT_CATEGORIES = [
+  { value: 'political',    label: '政治' },
+  { value: 'english',     label: '英语' },
+  { value: 'math',        label: '数学' },
+  { value: 'specialized', label: '专业课' },
+]
+
+const KP_LEVELS = [
+  { value: 1, label: '第一章' },
+  { value: 2, label: '第二章' },
+  { value: 3, label: '第三章' },
+  { value: 4, label: '第四章' },
+  { value: 5, label: '第五章' },
+]
+
+function getTypeLabel(t: string) {
+  return QUESTION_TYPES.find((q) => q.value === t)?.label ?? t
+}
+function getDifficultyColor(d?: string) {
+  const v = d?.toLowerCase()
+  if (v === 'easy')   return 'success'
+  if (v === 'medium') return 'warning'
+  if (v === 'hard')   return 'error'
+  return 'default'
+}
+function getCategoryLabel(c: string) {
+  return SUBJECT_CATEGORIES.find((s) => s.value === c)?.label ?? c
+}
+function getLevelLabel(l?: number) {
+  return KP_LEVELS.find((x) => x.value === l)?.label ?? `第${l ?? '-'}章`
+}
+function getSubjectName(subjects: AdminSubject[], id?: string | null) {
+  if (!id) return '—'
+  return subjects.find((s) => s.id === id)?.name ?? id.slice(0, 12)
 }
 
-function TabPanel(props: TabPanelProps) {
-  const { children, value, index, ...other } = props
+// ── Confirm Dialog ────────────────────────────────────────────────────────────
+function ConfirmDialog({
+  open, title, message,
+  confirmLabel = '确认', confirmColor = 'error', loading,
+  onConfirm, onClose,
+}: {
+  open: boolean; title: string; message: string
+  confirmLabel?: string; confirmColor?: 'error' | 'primary' | 'warning'; loading?: boolean
+  onConfirm: () => void; onClose: () => void
+}) {
   return (
-    <div hidden={value !== index} {...other}>
-      {value === index && <Box sx={{ pt: 2 }}>{children}</Box>}
-    </div>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <ConfirmDialogDeleteIcon color="error" /> {title}
+      </DialogTitle>
+      <DialogContent><Typography>{message}</Typography></DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={loading}>取消</Button>
+        <Button variant="contained" color={confirmColor} onClick={onConfirm} disabled={loading}>
+          {loading ? '处理中…' : confirmLabel}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+function ConfirmDialogDeleteIcon(props: any) {
+  return <svg viewBox="0 0 24 24" width={20} height={20} style={{ color: 'inherit' }} {...props}><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" /></svg>
+}
+
+// ── Dashboard Section ─────────────────────────────────────────────────────────
+function DashboardSection({ stats }: { stats: AdminStats | null }) {
+  if (!stats) return null
+  const cards = [
+    { label: '用户总数', value: stats.total_users,     color: '#6366f1' },
+    { label: '题目总数', value: stats.total_questions,  color: '#ec4899' },
+    { label: '科目数量', value: stats.total_subjects,   color: '#10b981' },
+    { label: '测试记录', value: stats.total_sessions,   color: '#f59e0b' },
+    { label: '学习计划', value: stats.total_plans,      color: '#0ea5e9' },
+  ]
+  return (
+    <Box>
+      <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5 }}>平台总览</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>系统核心数据一览</Typography>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(5, 1fr)' } }}>
+        {cards.map((c) => (
+          <Card key={c.label} elevation={0} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3, overflow: 'hidden' }}>
+            <Box sx={{ height: 4, bgcolor: c.color }} />
+            <CardContent>
+              <Typography variant="h3" sx={{ color: c.color, fontWeight: 700, lineHeight: 1.1 }}>{c.value}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{c.label}</Typography>
+            </CardContent>
+          </Card>
+        ))}
+      </Box>
+    </Box>
   )
 }
 
+// ── User Form & Dialog ────────────────────────────────────────────────────────
+interface UserFormState { email: string; password: string; nickname: string; role: 'student' | 'admin' }
+function emptyUserForm(): UserFormState { return { email: '', password: '', nickname: '', role: 'student' } }
+
+function UserDialog({ open, editing, initial, onSave, onClose }: {
+  open: boolean; editing: boolean; initial?: UserFormState
+  onSave: (data: UserFormState) => void; onClose: () => void
+}) {
+  const [form, setForm] = useState<UserFormState>(initial ?? emptyUserForm())
+  useEffect(() => { setForm(initial ?? emptyUserForm()) }, [initial, open])
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>{editing ? '编辑用户' : '新建用户'}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+        <TextField label="邮箱" value={form.email} disabled={editing}
+          onChange={(e) => setForm({ ...form, email: e.target.value })} fullWidth required />
+        <TextField label={editing ? '新密码（留空不修改）' : '密码'} type="password" value={form.password}
+          onChange={(e) => setForm({ ...form, password: e.target.value })} fullWidth required={!editing}
+          helperText={editing ? '留空保持原密码' : ''} />
+        <TextField label="昵称" value={form.nickname}
+          onChange={(e) => setForm({ ...form, nickname: e.target.value })} fullWidth />
+        <FormControl fullWidth>
+          <InputLabel>角色</InputLabel>
+          <Select label="角色" value={form.role}
+            onChange={(e) => setForm({ ...form, role: e.target.value as 'student' | 'admin' })}>
+            <MenuItem value="student">学生</MenuItem>
+            <MenuItem value="admin">管理员</MenuItem>
+          </Select>
+        </FormControl>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>取消</Button>
+        <Button variant="contained" onClick={() => onSave(form)}>{editing ? '保存' : '创建'}</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+// ── Subject Form & Dialog ──────────────────────────────────────────────────────
+interface SubjectFormState {
+  name: string; code: string; category: string; year: string
+  total_score: string; pass_score: string; description: string; is_active: boolean
+}
+function emptySubjectForm(): SubjectFormState {
+  return { name: '', code: '', category: 'political', year: '2024', total_score: '100', pass_score: '60', description: '', is_active: true }
+}
+
+function SubjectDialog({ open, editing, initial, onSave, onClose }: {
+  open: boolean; editing: boolean; initial?: SubjectFormState
+  onSave: (data: SubjectFormState) => void; onClose: () => void
+}) {
+  const [form, setForm] = useState<SubjectFormState>(initial ?? emptySubjectForm())
+  useEffect(() => { setForm(initial ?? emptySubjectForm()) }, [initial, open])
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>{editing ? '编辑科目' : '新建科目'}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+        <TextField label="科目名称" value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })} fullWidth required />
+        <TextField label="科目代码" value={form.code}
+          onChange={(e) => setForm({ ...form, code: e.target.value })} fullWidth required disabled={editing}
+          helperText={editing ? '代码不可修改' : '如 math_1、political_2024'} />
+        <FormControl fullWidth>
+          <InputLabel>分类</InputLabel>
+          <Select label="分类" value={form.category}
+            onChange={(e) => setForm({ ...form, category: e.target.value })}>
+            {SUBJECT_CATEGORIES.map((c) => <MenuItem key={c.value} value={c.value}>{c.label}</MenuItem>)}
+          </Select>
+        </FormControl>
+        <TextField label="年份" type="number" value={form.year}
+          onChange={(e) => setForm({ ...form, year: e.target.value })} fullWidth required />
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <TextField label="总分" type="number" value={form.total_score}
+            onChange={(e) => setForm({ ...form, total_score: e.target.value })} fullWidth />
+          <TextField label="及格线" type="number" value={form.pass_score}
+            onChange={(e) => setForm({ ...form, pass_score: e.target.value })} fullWidth />
+        </Box>
+        <TextField label="描述" value={form.description}
+          onChange={(e) => setForm({ ...form, description: e.target.value })} fullWidth multiline rows={2} />
+        <FormControlLabel control={<Switch checked={form.is_active}
+          onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />} label="启用状态" />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>取消</Button>
+        <Button variant="contained" onClick={() => onSave(form)}>{editing ? '保存' : '创建'}</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+// ── Question Form & Dialog ─────────────────────────────────────────────────────
+interface QuestionFormState {
+  subject_id: string; type: string; difficulty: string; content: string
+  options: string; answer: string; analysis: string; source: string; year: string
+}
+function emptyQuestionForm(): QuestionFormState {
+  return { subject_id: '', type: 'single_choice', difficulty: 'medium', content: '', options: '', answer: '', analysis: '', source: '', year: '2024' }
+}
+function questionFormFromQ(q: AdminQuestion): QuestionFormState {
+  let opts = ''
+  if (q.options && typeof q.options === 'object') opts = JSON.stringify(q.options)
+  return { subject_id: q.subject_id, type: q.type, difficulty: q.difficulty, content: q.content,
+    options: opts, answer: q.answer, analysis: q.analysis ?? '', source: q.source ?? '', year: String(q.year ?? '2024') }
+}
+
+function QuestionDialog({ open, editing, initial, subjects, onSave, onClose }: {
+  open: boolean; editing: boolean; initial?: QuestionFormState
+  subjects: AdminSubject[]; onSave: (data: QuestionFormState) => void; onClose: () => void
+}) {
+  const [form, setForm] = useState<QuestionFormState>(initial ?? emptyQuestionForm())
+  useEffect(() => { setForm(initial ?? emptyQuestionForm()) }, [initial, open])
+  const isChoice = ['single_choice', 'multiple_choice'].includes(form.type)
+  const isTF = form.type === 'true_false'
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle>{editing ? '编辑题目' : '新建题目'}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <FormControl fullWidth>
+            <InputLabel>科目</InputLabel>
+            <Select label="科目" value={form.subject_id}
+              onChange={(e) => setForm({ ...form, subject_id: e.target.value })}>
+              {subjects.map((s) => <MenuItem key={s.id} value={s.id}>{s.name} ({s.code})</MenuItem>)}
+            </Select>
+          </FormControl>
+          <TextField label="年份" type="number" value={form.year}
+            onChange={(e) => setForm({ ...form, year: e.target.value })} sx={{ width: 120 }} />
+        </Box>
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <FormControl fullWidth>
+            <InputLabel>题型</InputLabel>
+            <Select label="题型" value={form.type}
+              onChange={(e) => setForm({ ...form, type: e.target.value })}>
+              {QUESTION_TYPES.map((t) => <MenuItem key={t.value} value={t.value}>{t.label}</MenuItem>)}
+            </Select>
+          </FormControl>
+          <FormControl fullWidth>
+            <InputLabel>难度</InputLabel>
+            <Select label="难度" value={form.difficulty}
+              onChange={(e) => setForm({ ...form, difficulty: e.target.value })}>
+              {DIFFICULTIES.map((d) => <MenuItem key={d.value} value={d.value}>{d.label}</MenuItem>)}
+            </Select>
+          </FormControl>
+        </Box>
+        <TextField label="题干" value={form.content}
+          onChange={(e) => setForm({ ...form, content: e.target.value })} fullWidth required multiline rows={3} />
+        {isChoice && (
+          <TextField label={`选项（JSON，如 {"A":"选项A文字","B":"选项B文字"}）`} value={form.options}
+            onChange={(e) => setForm({ ...form, options: e.target.value })} fullWidth multiline rows={3}
+            placeholder={`{"A":"选项A文字","B":"选项B文字","C":"选项C文字","D":"选项D文字"}`} />
+        )}
+        <TextField label="答案" value={form.answer}
+          onChange={(e) => setForm({ ...form, answer: e.target.value })} fullWidth required
+          placeholder={isTF ? 'T / F' : isChoice ? 'A / AB' : '填写答案'} />
+        <TextField label="解析" value={form.analysis}
+          onChange={(e) => setForm({ ...form, analysis: e.target.value })} fullWidth multiline rows={2} />
+        <TextField label="来源" value={form.source}
+          onChange={(e) => setForm({ ...form, source: e.target.value })} fullWidth />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>取消</Button>
+        <Button variant="contained" onClick={() => onSave(form)}>{editing ? '保存' : '创建'}</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+// ── KnowledgePoint Form & Dialog ───────────────────────────────────────────────
+interface KpFormState { name: string; subject_id: string; code: string; level: number; importance: number; frequency: number }
+function emptyKpForm(): KpFormState { return { name: '', subject_id: '', code: '', level: 1, importance: 3, frequency: 1 } }
+
+function KpDialog({ open, editing, initial, subjects, onSave, onClose }: {
+  open: boolean; editing: boolean; initial?: KpFormState
+  subjects: AdminSubject[]; onSave: (data: KpFormState) => void; onClose: () => void
+}) {
+  const [form, setForm] = useState<KpFormState>(initial ?? emptyKpForm())
+  useEffect(() => { setForm(initial ?? emptyKpForm()) }, [initial, open])
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>{editing ? '编辑知识点' : '新建知识点'}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+        <TextField label="知识点名称" value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })} fullWidth required />
+        <FormControl fullWidth>
+          <InputLabel>所属科目</InputLabel>
+          <Select label="所属科目" value={form.subject_id}
+            onChange={(e) => setForm({ ...form, subject_id: e.target.value })}>
+            {subjects.map((s) => <MenuItem key={s.id} value={s.id}>{s.name} ({s.code})</MenuItem>)}
+          </Select>
+        </FormControl>
+        <TextField label="编码（可选）" value={form.code}
+          onChange={(e) => setForm({ ...form, code: e.target.value })} fullWidth
+          helperText="如 1.1.3，表示第一章第一节第三小节" />
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <FormControl fullWidth>
+            <InputLabel>章节层级</InputLabel>
+            <Select label="章节层级" value={form.level}
+              onChange={(e) => setForm({ ...form, level: Number(e.target.value) })}>
+              {KP_LEVELS.map((l) => <MenuItem key={l.value} value={l.value}>{l.label}</MenuItem>)}
+            </Select>
+          </FormControl>
+          <TextField label="重要度（1-5）" type="number" value={form.importance}
+            onChange={(e) => setForm({ ...form, importance: Math.min(5, Math.max(1, parseInt(e.target.value) || 3)) })}
+            inputProps={{ min: 1, max: 5 }} fullWidth />
+          <TextField label="考频（1-5）" type="number" value={form.frequency}
+            onChange={(e) => setForm({ ...form, frequency: Math.min(5, Math.max(1, parseInt(e.target.value) || 1)) })}
+            inputProps={{ min: 1, max: 5 }} fullWidth />
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>取消</Button>
+        <Button variant="contained" onClick={() => onSave(form)}>{editing ? '保存' : '创建'}</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+// ── Main AdminPage ────────────────────────────────────────────────────────────
 export default function AdminPage() {
   const navigate = useNavigate()
   const { enqueueSnackbar } = useSnackbar()
-  const [tab, setTab] = useState(0)
+  const { user, logout } = useAuthStore()
+  const isAdmin = user?.role === 'admin'
+
+  // ── Core state ──────────────────────────────────────────────────────────────
+  const [section, setSection] = useState<Section>('dashboard')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  // Stats
-  const [stats, setStats] = useState<AdminStats | null>(null)
+  // Base data
+  const [stats,     setStats]     = useState<AdminStats | null>(null)
+  const [users,     setUsers]     = useState<AdminUser[]>([])
+  const [subjects,  setSubjects]  = useState<AdminSubject[]>([])
 
-  // Users
-  const [users, setUsers] = useState<AdminUser[]>([])
+  // ── Question pagination state ────────────────────────────────────────────────
+  const [questionPage,      setQuestionPage]      = useState(0)
+  const [questionPageSize,  setQuestionPageSize]  = useState(20)
+  const [questionTotal,     setQuestionTotal]     = useState(0)
+  const [questions,         setQuestions]         = useState<AdminQuestion[]>([])
 
-  // Questions
-  const [questions, setQuestions] = useState<AdminQuestion[]>([])
-  const [subjects, setSubjects] = useState<AdminSubject[]>([])
-
-  // Knowledge points (for review console)
+  // ── KnowledgePoint pagination state ─────────────────────────────────────────
+  const [kpPage,     setKpPage]     = useState(0)
+  const [kpPageSize, setKpPageSize] = useState(20)
+  const [kpTotal,    setKpTotal]    = useState(0)
   const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([])
-  const [kpBySubject, setKpBySubject] = useState<Record<string, KnowledgePoint[]>>({})
-  const [kpSubjectFilter, setKpSubjectFilter] = useState<string>('')
-  const [savingKp, setSavingKp] = useState<string | null>(null)
+  const [kpSubjectFilter, setKpSubjectFilter] = useState('')
+  const [kpQuestionDialogOpen, setKpQuestionDialogOpen] = useState(false)
+  const [kpForNewQuestion,     setKpForNewQuestion]     = useState<KnowledgePoint | null>(null)
 
-  // Seed dialog
-  const [seedOpen, setSeedOpen] = useState(false)
-  const [seeding, setSeeding] = useState(false)
+  // ── CRUD dialog state ────────────────────────────────────────────────────────
+  const [saving, setSaving] = useState(false)
 
-  // Tab 4: 题库导入 - Excel/CSV 批量导入
-  const [importFile, setImportFile] = useState<File | null>(null)
-  const [importPreview, setImportPreview] = useState<ImportPreviewRow[]>([])
-  const [importTotalRows, setImportTotalRows] = useState(0)
-  const [importing, setImporting] = useState(false)
-  const [importResult, setImportResult] = useState<ImportResult | null>(null)
+  const [userDialogOpen,    setUserDialogOpen]    = useState(false)
+  const [editingUser,       setEditingUser]       = useState<AdminUser | null>(null)
+  const [deleteUserTarget,   setDeleteUserTarget]  = useState<AdminUser | null>(null)
+  const [deleteUserLoading, setDeleteUserLoading] = useState(false)
 
-  // Tab 4: 题库导入 - AI 内容生成
-  const [genSubject, setGenSubject] = useState('')
-  const [genTypes, setGenTypes] = useState<string[]>(['single_choice', 'multiple_choice'])
-  const [genCount, setGenCount] = useState(5)
-  const [genDifficulty, setGenDifficulty] = useState('medium')
-  const [genContent, setGenContent] = useState('')
-  const [genPreview, setGenPreview] = useState<GeneratedQuestion[]>([])
-  const [generating, setGenerating] = useState(false)
-  const [genError, setGenError] = useState<string | null>(null)
+  const [subjectDialogOpen,    setSubjectDialogOpen]    = useState(false)
+  const [editingSubject,       setEditingSubject]       = useState<AdminSubject | null>(null)
+  const [deleteSubjectTarget,  setDeleteSubjectTarget]  = useState<AdminSubject | null>(null)
+  const [deleteSubjectLoading, setDeleteSubjectLoading] = useState(false)
 
-  // Check admin role
-  const userStr = localStorage.getItem('user')
-  const user = userStr ? JSON.parse(userStr) : null
-  const isAdmin = user?.role === 'ADMIN'
+  const [questionDialogOpen,    setQuestionDialogOpen]    = useState(false)
+  const [editingQuestion,       setEditingQuestion]       = useState<AdminQuestion | null>(null)
+  const [deleteQuestionTarget,   setDeleteQuestionTarget]  = useState<AdminQuestion | null>(null)
+  const [deleteQuestionLoading,  setDeleteQuestionLoading] = useState(false)
+  const [detailQuestion,         setDetailQuestion]         = useState<AdminQuestion | null>(null)
 
+  const [kpDialogOpen,   setKpDialogOpen]   = useState(false)
+  const [editingKp,     setEditingKp]      = useState<KnowledgePoint | null>(null)
+  const [savingKp,       setSavingKp]       = useState<string | null>(null)
+
+  // Seed & import state
+  const [seedOpen,  setSeedOpen]  = useState(false)
+  const [seeding,   setSeeding]   = useState(false)
+  const [importFile,      setImportFile]      = useState<File | null>(null)
+  const [importPreview,   setImportPreview]   = useState<ImportPreviewRow[]>([])
+  const [importing,       setImporting]       = useState(false)
+  const [importResult,    setImportResult]    = useState<ImportResult | null>(null)
+  const [genSubject,   setGenSubject]   = useState('')
+  const [genTypes,     setGenTypes]     = useState<string[]>(['single_choice', 'multiple_choice'])
+  const [genCount,     setGenCount]     = useState(5)
+  const [genDifficulty,setGenDifficulty]= useState('medium')
+  const [genContent,   setGenContent]   = useState('')
+  const [genPreview,   setGenPreview]   = useState<GeneratedQuestion[]>([])
+  const [generating,   setGenerating]   = useState(false)
+  const [genError,     setGenError]     = useState<string | null>(null)
+
+  // ── Auth guard ──────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!isAdmin) {
-      navigate('/')
-      return
-    }
-    loadData()
+    if (!isAdmin) { navigate('/'); return }
+    loadBaseData()
   }, [isAdmin])
 
-  const loadData = async () => {
+  // ── Base data load ───────────────────────────────────────────────────────────
+  const loadBaseData = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const [statsData, usersData, questionsData, subjectsData, kpData] = await Promise.all([
+      const [statsData, usersData, subjectsData] = await Promise.all([
         getAdminStats(),
-        getAdminUsers(),
-        getAdminQuestions(0, 1000),
-        getAdminSubjects(),
-        getKnowledgePoints(),
+        getAdminUsers(0, 200),
+        getSubjects(),
       ])
       setStats(statsData)
       setUsers(usersData)
-      setQuestions(questionsData)
-      setSubjects(subjectsData)
-      setKnowledgePoints(kpData)
-      setKpBySubject(groupKpBySubject(kpData))
+      setSubjects(subjectsData as unknown as AdminSubject[])
     } catch (err: any) {
       setError(err?.response?.data?.detail || err?.message || '加载失败')
     } finally {
       setLoading(false)
     }
+  }, [])
+
+  // ── Question pagination ─────────────────────────────────────────────────────
+  const loadQuestionsPage = useCallback(async (page: number, pageSize: number) => {
+    try {
+      const skip = page * (pageSize === -1 ? 9999 : pageSize)
+      const limit = pageSize === -1 ? 9999 : pageSize
+      const data: any = await getAdminQuestions(skip, limit)
+      const rows: AdminQuestion[] = Array.isArray(data) ? data : (data?.data ?? [])
+      const total: number = (data && !Array.isArray(data) && typeof data.total === 'number')
+        ? data.total
+        : (Array.isArray(data) && typeof (data as any).total === 'number' ? (data as any).total : rows.length)
+      setQuestions(rows)
+      setQuestionTotal(total)
+    } catch {
+      enqueueSnackbar('加载题目列表失败', { variant: 'error' })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (section === 'questions') loadQuestionsPage(questionPage, questionPageSize)
+  }, [section, questionPage, questionPageSize])
+
+  const handleQuestionPageChange = (_: any, newPage: number) => {
+    setQuestionPage(newPage)
+  }
+  const handleQuestionRowsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = parseInt(e.target.value, 10)
+    setQuestionPageSize(val)
+    setQuestionPage(0)
   }
 
-  const groupKpBySubject = (kps: KnowledgePoint[]): Record<string, KnowledgePoint[]> => {
-    const map: Record<string, KnowledgePoint[]> = {}
-    for (const kp of kps) {
-      ;(map[kp.subject_id] ||= []).push(kp)
+  // ── KnowledgePoint pagination ───────────────────────────────────────────────
+  const loadKpPage = useCallback(async (page: number, pageSize: number) => {
+    try {
+      const allKp: KnowledgePoint[] = await getKnowledgePoints()
+      const filtered = allKp.filter((k) => !kpSubjectFilter || k.subject_id === kpSubjectFilter)
+      setKpTotal(filtered.length)
+      setKnowledgePoints(filtered.slice(page * pageSize, (page + 1) * pageSize))
+    } catch {
+      enqueueSnackbar('加载知识点列表失败', { variant: 'error' })
     }
-    return map
+  }, [kpSubjectFilter])
+
+  useEffect(() => {
+    if (section === 'knowledge') { setKpPage(0); loadKpPage(0, kpPageSize) }
+  }, [section, kpSubjectFilter])
+
+  useEffect(() => {
+    if (section === 'knowledge') loadKpPage(kpPage, kpPageSize)
+  }, [kpPage, kpPageSize])
+
+  const handleKpPageChange = (_: any, newPage: number) => setKpPage(newPage)
+  const handleKpRowsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setKpPageSize(parseInt(e.target.value, 10))
+    setKpPage(0)
+  }
+
+  // ── User CRUD ────────────────────────────────────────────────────────────────
+  const handleSaveUser = async (form: UserFormState) => {
+    setSaving(true)
+    try {
+      if (editingUser) {
+        await updateUser(editingUser.id, { role: form.role })
+        setUsers((prev) => prev.map((u) => u.id === editingUser.id ? { ...u, role: form.role } : u))
+        enqueueSnackbar('用户已更新', { variant: 'success' })
+      } else {
+        const created = await createUser(form)
+        setUsers((prev) => [...prev, {
+          id: created.id, email: form.email, nickname: form.nickname,
+          role: form.role, is_active: true, created_at: new Date().toISOString(),
+        }])
+        enqueueSnackbar('用户已创建', { variant: 'success' })
+      }
+      setUserDialogOpen(false)
+      setEditingUser(null)
+    } catch (err: any) {
+      enqueueSnackbar(err?.response?.data?.detail || '操作失败', { variant: 'error' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDeleteUser = async () => {
+    if (!deleteUserTarget) return
+    setDeleteUserLoading(true)
+    try {
+      await deleteUser(deleteUserTarget.id)
+      setUsers((prev) => prev.filter((u) => u.id !== deleteUserTarget.id))
+      enqueueSnackbar('用户已删除', { variant: 'success' })
+      setDeleteUserTarget(null)
+    } catch (err: any) {
+      enqueueSnackbar(err?.response?.data?.detail || '删除失败', { variant: 'error' })
+    } finally {
+      setDeleteUserLoading(false)
+    }
+  }
+
+  // ── Subject CRUD ──────────────────────────────────────────────────────────────
+  const handleSaveSubject = async (form: SubjectFormState) => {
+    setSaving(true)
+    try {
+      if (editingSubject) {
+        const updated = await updateSubject(editingSubject.id, {
+          name: form.name, category: form.category, description: form.description,
+          year: parseInt(form.year), is_active: form.is_active,
+          total_score: parseInt(form.total_score), pass_score: parseInt(form.pass_score),
+        })
+        setSubjects((prev) => prev.map((s) => s.id === editingSubject.id ? { ...s, ...updated } : s))
+        enqueueSnackbar('科目已更新', { variant: 'success' })
+      } else {
+        const created = await createSubject({
+          name: form.name, code: form.code, category: form.category,
+          year: parseInt(form.year), total_score: parseInt(form.total_score),
+          pass_score: parseInt(form.pass_score),
+        })
+        setSubjects((prev) => [...prev, { ...created, description: form.description, is_active: form.is_active } as AdminSubject])
+        enqueueSnackbar('科目已创建', { variant: 'success' })
+      }
+      setSubjectDialogOpen(false)
+      setEditingSubject(null)
+    } catch (err: any) {
+      enqueueSnackbar(err?.response?.data?.detail || '操作失败', { variant: 'error' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDeleteSubject = async () => {
+    if (!deleteSubjectTarget) return
+    setDeleteSubjectLoading(true)
+    try {
+      await deleteSubject(deleteSubjectTarget.id)
+      setSubjects((prev) => prev.filter((s) => s.id !== deleteSubjectTarget.id))
+      enqueueSnackbar('科目已删除', { variant: 'success' })
+      setDeleteSubjectTarget(null)
+    } catch (err: any) {
+      enqueueSnackbar(err?.response?.data?.detail || '删除失败', { variant: 'error' })
+    } finally {
+      setDeleteSubjectLoading(false)
+    }
+  }
+
+  // ── Question CRUD ─────────────────────────────────────────────────────────────
+  const handleSaveQuestion = async (form: QuestionFormState) => {
+    setSaving(true)
+    try {
+      const payload: any = {
+        subject_id: form.subject_id, type: form.type, difficulty: form.difficulty,
+        content: form.content, answer: form.answer,
+        analysis: form.analysis || undefined, source: form.source || undefined,
+        year: parseInt(form.year),
+      }
+      if (form.options.trim()) {
+        try { payload.options = JSON.parse(form.options) } catch { /* ignore */ }
+      }
+      if (editingQuestion) {
+        const updated = await updateQuestion(editingQuestion.id, payload)
+        setQuestions((prev) => prev.map((q) => q.id === editingQuestion.id ? { ...q, ...updated } : q))
+        enqueueSnackbar('题目已更新', { variant: 'success' })
+      } else {
+        if (!form.options.trim()) {
+          enqueueSnackbar('请填写选项 JSON', { variant: 'warning' }); setSaving(false); return
+        }
+        let parsedOptions: any
+        try { parsedOptions = JSON.parse(form.options) } catch {
+          enqueueSnackbar('选项不是合法 JSON', { variant: 'error' }); setSaving(false); return
+        }
+        const created = await createQuestion({ ...payload, options: parsedOptions })
+        setQuestions((prev) => [...prev, created])
+        enqueueSnackbar('题目已创建', { variant: 'success' })
+        setQuestionTotal((t) => t + 1)
+      }
+      setQuestionDialogOpen(false)
+      setEditingQuestion(null)
+    } catch (err: any) {
+      enqueueSnackbar(err?.response?.data?.detail || '操作失败', { variant: 'error' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDeleteQuestion = async () => {
+    if (!deleteQuestionTarget) return
+    setDeleteQuestionLoading(true)
+    try {
+      await deleteQuestion(deleteQuestionTarget.id)
+      setQuestions((prev) => prev.filter((q) => q.id !== deleteQuestionTarget.id))
+      setQuestionTotal((t) => t - 1)
+      enqueueSnackbar('题目已删除', { variant: 'success' })
+      setDeleteQuestionTarget(null)
+    } catch (err: any) {
+      enqueueSnackbar(err?.response?.data?.detail || '删除失败', { variant: 'error' })
+    } finally {
+      setDeleteQuestionLoading(false)
+    }
+  }
+
+  // ── KnowledgePoint CRUD ──────────────────────────────────────────────────────
+  const handleSaveKp = async (form: KpFormState) => {
+    setSaving(true)
+    try {
+      const created = await createKnowledgePoint({
+        name: form.name, subject_id: form.subject_id, code: form.code || undefined,
+        level: form.level, importance: form.importance, frequency: form.frequency,
+      })
+      setKnowledgePoints((prev) => [...prev, created])
+      setKpTotal((t) => t + 1)
+      enqueueSnackbar('知识点已创建', { variant: 'success' })
+      setKpDialogOpen(false)
+    } catch (err: any) {
+      enqueueSnackbar(err?.response?.data?.detail || '操作失败', { variant: 'error' })
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleKpChange = async (questionId: string, kpId: string | null) => {
     setSavingKp(questionId)
     try {
       await updateQuestionKnowledgePoint(questionId, kpId)
-      setQuestions((prev) =>
-        prev.map((q) => (q.id === questionId ? { ...q, knowledge_point_id: kpId } : q)),
-      )
       enqueueSnackbar('已更新题目知识点', { variant: 'success' })
     } catch (err: any) {
       enqueueSnackbar(err?.response?.data?.detail || '更新失败', { variant: 'error' })
@@ -174,13 +758,15 @@ export default function AdminPage() {
     }
   }
 
+  // ── Seed data ────────────────────────────────────────────────────────────────
   const handleSeed = async () => {
     setSeeding(true)
     try {
       const result = await seedQuestions()
       enqueueSnackbar(`已创建 ${result.created} 道种子题目`, { variant: 'success' })
       setSeedOpen(false)
-      loadData()
+      loadBaseData()
+      if (section === 'questions') loadQuestionsPage(questionPage, questionPageSize)
     } catch (err: any) {
       enqueueSnackbar(err?.response?.data?.detail || '种子数据失败', { variant: 'error' })
     } finally {
@@ -188,16 +774,15 @@ export default function AdminPage() {
     }
   }
 
-  // ── Tab 4: Excel 批量导入 handlers ────────────────────────────────────────
+  // ── Import handlers ──────────────────────────────────────────────────────────
   const handleFileSelect = async (file: File) => {
     setImportFile(file)
     setImportResult(null)
     try {
       const data = await previewImport(file)
       setImportPreview(data.rows)
-      setImportTotalRows(data.total_rows)
     } catch {
-      enqueueSnackbar('预览文件失败，请检查文件格式', { variant: 'error' })
+      enqueueSnackbar('预览文件失败', { variant: 'error' })
     }
   }
 
@@ -208,6 +793,10 @@ export default function AdminPage() {
     try {
       const result = await importQuestionsFile(importFile)
       setImportResult(result)
+      setImportPreview([])
+      setImportFile(null)
+      loadBaseData()
+      if (section === 'questions') loadQuestionsPage(questionPage, questionPageSize)
       enqueueSnackbar(
         `导入完成：新建 ${result.created}，更新 ${result.updated}，跳过 ${result.skipped}`,
         { variant: result.errors.length > 0 ? 'warning' : 'success' },
@@ -219,55 +808,25 @@ export default function AdminPage() {
     }
   }
 
-  const handleDownloadTemplate = async () => {
-    try {
-      await downloadImportTemplate()
-    } catch {
-      enqueueSnackbar('模板下载失败', { variant: 'error' })
-    }
-  }
-
-  // ── Tab 4: AI 生成 handlers ────────────────────────────────────────────────
-  const QUESTION_TYPES = [
-    { value: 'single_choice', label: '单选题' },
-    { value: 'multiple_choice', label: '多选题' },
-    { value: 'true_false', label: '判断题' },
-    { value: 'blank_fill', label: '填空题' },
-    { value: 'short_answer', label: '简答题' },
-    { value: 'essay', label: '论述题' },
-  ]
-
+  // ── AI generate ─────────────────────────────────────────────────────────────
   const handleTypeToggle = (type: string) => {
-    setGenTypes((prev) =>
-      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type],
-    )
+    setGenTypes((prev) => prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type])
   }
 
   const handleGenerate = async () => {
-    if (!genSubject) {
-      enqueueSnackbar('请先选择科目', { variant: 'warning' })
-      return
-    }
-    if (!genContent.trim()) {
-      enqueueSnackbar('请输入内容', { variant: 'warning' })
-      return
-    }
+    if (!genSubject) { enqueueSnackbar('请先选择科目', { variant: 'warning' }); return }
+    if (!genContent.trim()) { enqueueSnackbar('请输入内容', { variant: 'warning' }); return }
     setGenerating(true)
     setGenError(null)
     try {
       const result = await generateQuestionsFromContent({
-        content: genContent,
-        subject_id: genSubject,
-        count: genCount,
-        types: genTypes,
-        difficulty: genDifficulty,
+        content: genContent, subject_id: genSubject, count: genCount, types: genTypes, difficulty: genDifficulty,
       })
       setGenPreview(result.questions)
       enqueueSnackbar(`生成成功，共 ${result.generated} 道题目`, { variant: 'success' })
     } catch (err: any) {
-      const msg = err?.response?.data?.detail || err?.message || '生成失败'
-      setGenError(msg)
-      enqueueSnackbar(msg, { variant: 'error' })
+      setGenError(err?.response?.data?.detail || err?.message || '生成失败')
+      enqueueSnackbar(genError || '生成失败', { variant: 'error' })
     } finally {
       setGenerating(false)
     }
@@ -276,717 +835,626 @@ export default function AdminPage() {
   const handleBatchImport = async () => {
     if (!genSubject || genPreview.length === 0) return
     try {
-      const result = await batchImportGenerated(genPreview, genSubject)
-      enqueueSnackbar(`入库成功：${result.created} 道题目已保存`, { variant: 'success' })
+      await batchImportGenerated(genPreview, genSubject)
+      enqueueSnackbar(`入库成功：${genPreview.length} 道题目已保存`, { variant: 'success' })
       setGenPreview([])
       setGenContent('')
-      loadData()
+      loadBaseData()
+      if (section === 'questions') loadQuestionsPage(questionPage, questionPageSize)
     } catch (err: any) {
       enqueueSnackbar(err?.response?.data?.detail || '入库失败', { variant: 'error' })
     }
   }
 
-  const handleGenQuestionChange = (
-    index: number,
-    field: keyof GeneratedQuestion,
-    value: any,
-  ) => {
-    setGenPreview((prev) =>
-      prev.map((q, i) => (i === index ? { ...q, [field]: value } : q)),
-    )
+  const handleGenQuestionChange = (index: number, field: keyof GeneratedQuestion, value: any) => {
+    setGenPreview((prev) => prev.map((q, i) => i === index ? { ...q, [field]: value } : q))
   }
 
-  const DIFFICULTY_COLORS: Record<string, string> = {
-    easy: 'success',
-    medium: 'warning',
-    hard: 'error',
-  }
+  // ── Render helpers ───────────────────────────────────────────────────────────
+  const sectionTitle = SECTION_META.find((s) => s.key === section)?.label ?? '后台管理'
 
-  const getTypeName = (t: string) =>
-    QUESTION_TYPES.find((q) => q.value === t)?.label ?? t
+  // ── Dashboard ────────────────────────────────────────────────────────────────
+  const renderDashboard = () => <DashboardSection stats={stats} />
 
-  const getDifficultyColor = (d: string) => {
-    const diff = d?.toLowerCase()
-    if (diff === 'easy') return 'success'
-    if (diff === 'medium') return 'warning'
-    if (diff === 'hard') return 'error'
-    return 'default'
-  }
+  // ── Users ───────────────────────────────────────────────────────────────────
+  const renderUsers = () => (
+    <Box>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+        <Typography variant="h6">用户列表（共 {users.length} 人）</Typography>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setEditingUser(null); setUserDialogOpen(true) }}>
+          新建用户
+        </Button>
+      </Box>
+      <TableContainer component={Paper}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>邮箱</TableCell><TableCell>昵称</TableCell><TableCell>角色</TableCell>
+              <TableCell>状态</TableCell><TableCell>注册时间</TableCell><TableCell align="right">操作</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {users.map((u) => (
+              <TableRow key={u.id} hover>
+                <TableCell>{u.email}</TableCell>
+                <TableCell>{u.nickname || '—'}</TableCell>
+                <TableCell>
+                  <Chip label={u.role === 'admin' ? '管理员' : '学生'} size="small" color={u.role === 'admin' ? 'primary' : 'default'} />
+                </TableCell>
+                <TableCell>
+                  <Chip icon={u.is_active ? <CheckCircleIcon /> : <CancelIcon />}
+                    label={u.is_active ? '启用' : '禁用'} size="small" color={u.is_active ? 'success' : 'error'} />
+                </TableCell>
+                <TableCell>{new Date(u.created_at).toLocaleString('zh-CN')}</TableCell>
+                <TableCell align="right">
+                  <Tooltip title="编辑"><IconButton size="small" onClick={() => { setEditingUser(u); setUserDialogOpen(true) }}>
+                    <EditIcon /></IconButton></Tooltip>
+                  {u.id !== user?.id && (
+                    <Tooltip title="删除"><IconButton size="small" color="error" onClick={() => setDeleteUserTarget(u)}>
+                      <DeleteIcon /></IconButton></Tooltip>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
+  )
 
-  const getTypeLabel = (t: string) => {
-    const m = t?.toUpperCase()
-    if (m === 'SINGLE_CHOICE') return '单选题'
-    if (m === 'MULTIPLE_CHOICE') return '多选题'
-    if (m === 'TRUE_FALSE') return '判断题'
-    if (m === 'BLANK_FILL') return '填空题'
-    return t || '未知'
-  }
-
-  if (!isAdmin) {
+  
+  // ── Question Detail Dialog ───────────────────────────────────────────────────
+  const renderQuestionDetail = () => {
+    const q = detailQuestion
+    if (!q) return null
+    const subj = subjects.find((s) => s.id === q.subject_id)
+    let parsedOptions: Record<string, string> = {}
+    if (q.options) {
+      try { parsedOptions = typeof q.options === 'object' ? q.options as any : JSON.parse(q.options as any) }
+      catch { parsedOptions = {} }
+    }
+    const isChoice = ['single_choice', 'multiple_choice'].includes(q.type)
     return (
-      <Container maxWidth="md" sx={{ py: 4 }}>
-        <Alert severity="error">需要管理员权限</Alert>
-      </Container>
+      <Dialog open={!!detailQuestion} onClose={() => setDetailQuestion(null)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          题目详情
+          <Box sx={{ flexGrow: 1 }} />
+          <Chip label={subj?.name ?? '未知科目'} size="small" />
+          <Chip label={getTypeLabel(q.type)} size="small" />
+          <Chip label={q.difficulty} size="small" color={getDifficultyColor(q.difficulty) as any} />
+        </DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <Paper variant="outlined" sx={{ p: 2, bgcolor: 'grey.50' }}>
+            <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>题干</Typography>
+            <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>{q.content}</Typography>
+          </Paper>
+          {isChoice && Object.keys(parsedOptions).length > 0 && (
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>选项</Typography>
+              {Object.entries(parsedOptions).map(([k, v]) => (
+                <Box key={k} sx={{ display: 'flex', gap: 1, mb: 0.5 }}>
+                  <Typography sx={{ fontWeight: 'bold', minWidth: 24 }}>{k}.</Typography>
+                  <Typography sx={{ whiteSpace: 'pre-wrap' }}>{v}</Typography>
+                </Box>
+              ))}
+            </Paper>
+          )}
+          <Paper variant="outlined" sx={{ p: 2, bgcolor: 'success.light', borderColor: 'success.main' }}>
+            <Typography variant="subtitle2" sx={{ mb: 0.5 }}>答案</Typography>
+            <Typography variant="body1" sx={{ fontWeight: 'bold' }}>{q.answer}</Typography>
+          </Paper>
+          {q.analysis && (
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>解析</Typography>
+              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{q.analysis}</Typography>
+            </Paper>
+          )}
+          <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+            {q.source && <Chip label={'来源: ' + q.source} size="small" variant="outlined" />}
+            {q.year && <Chip label={'年份: ' + String(q.year)} size="small" variant="outlined" />}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDetailQuestion(null)}>关闭</Button>
+          <Button variant="outlined" startIcon={<EditIcon />} onClick={() => {
+            setDetailQuestion(null)
+            setEditingQuestion(q)
+            setQuestionDialogOpen(true)
+          }}>编辑</Button>
+        </DialogActions>
+      </Dialog>
     )
   }
 
+// ── Questions (paginated) ───────────────────────────────────────────────────
+  const renderQuestions = () => (
+    <Box>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+        <Typography variant="h6">题目列表（共 {questionTotal} 道）</Typography>
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <Button variant="outlined" size="small" onClick={() => setSeedOpen(true)}>种子数据</Button>
+          <Button variant="contained" startIcon={<AddIcon />} size="small"
+            onClick={() => { setEditingQuestion(null); setQuestionDialogOpen(true) }}>新建题目</Button>
+        </Box>
+      </Box>
+      <TableContainer component={Paper}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>科目</TableCell><TableCell>题型</TableCell><TableCell>难度</TableCell>
+              <TableCell sx={{ maxWidth: 280 }}>题干</TableCell>
+              <TableCell>答案</TableCell><TableCell>来源</TableCell><TableCell align="right">操作</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {questions.map((q) => {
+              const subj = subjects.find((s) => s.id === q.subject_id)
+              return (
+                <TableRow key={q.id} hover>
+                  <TableCell sx={{ maxWidth: 120 }}>
+                    <Chip label={subj?.name ?? q.subject_id.slice(0, 8)} size="small" />
+                  </TableCell>
+                  <TableCell><Chip label={getTypeLabel(q.type)} size="small" /></TableCell>
+                  <TableCell><Chip label={q.difficulty} size="small" color={getDifficultyColor(q.difficulty) as any} /></TableCell>
+                  <TableCell sx={{ maxWidth: 280, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {q.content.length > 50 ? q.content.slice(0, 50) + '…' : q.content}
+                  </TableCell>
+                  <TableCell sx={{ maxWidth: 100 }}>{q.answer}</TableCell>
+                  <TableCell>{q.source || '—'}</TableCell>
+                  <TableCell align="right">
+                    <Tooltip title="查看详情"><IconButton size="small" onClick={() => setDetailQuestion(q)}>
+                      <QuizIcon /></IconButton></Tooltip>
+                    <Tooltip title="编辑"><IconButton size="small" onClick={() => { setEditingQuestion(q); setQuestionDialogOpen(true) }}>
+                      <EditIcon /></IconButton></Tooltip>
+                    <Tooltip title="删除"><IconButton size="small" color="error" onClick={() => setDeleteQuestionTarget(q)}>
+                      <DeleteIcon /></IconButton></Tooltip>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <TablePagination
+        component="div"
+        count={questionTotal}
+        page={questionPage}
+        onPageChange={handleQuestionPageChange}
+        rowsPerPage={questionPageSize}
+        onRowsPerPageChange={handleQuestionRowsChange}
+        rowsPerPageOptions={[10, 20, 50, 100, { label: '全部', value: -1 }]}
+        labelRowsPerPage="每页:"
+        labelDisplayedRows={({ from, to, count }) => `${from}-${to} 共 ${count}`}
+      />
+    </Box>
+  )
+
+  // ── Subjects ────────────────────────────────────────────────────────────────
+  const renderSubjects = () => (
+    <Box>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+        <Typography variant="h6">科目列表（共 {subjects.length} 科）</Typography>
+        <Button variant="contained" startIcon={<AddIcon />}
+          onClick={() => { setEditingSubject(null); setSubjectDialogOpen(true) }}>新建科目</Button>
+      </Box>
+      <TableContainer component={Paper}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>代码</TableCell><TableCell>名称</TableCell><TableCell>分类</TableCell>
+              <TableCell>年份</TableCell><TableCell>总分</TableCell><TableCell>及格线</TableCell>
+              <TableCell>状态</TableCell><TableCell align="right">操作</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {subjects.map((s) => (
+              <TableRow key={s.id} hover>
+                <TableCell><Chip label={s.code} size="small" variant="outlined" /></TableCell>
+                <TableCell>{s.name}</TableCell>
+                <TableCell><Chip label={getCategoryLabel(s.category)} size="small" /></TableCell>
+                <TableCell>{s.year}</TableCell>
+                <TableCell>{s.total_score}</TableCell>
+                <TableCell>{s.pass_score ?? 60}</TableCell>
+                <TableCell>
+                  <Chip label={s.is_active === false ? '禁用' : '启用'} size="small"
+                    color={s.is_active === false ? 'default' : 'success'} />
+                </TableCell>
+                <TableCell align="right">
+                  <Tooltip title="编辑"><IconButton size="small" onClick={() => { setEditingSubject(s); setSubjectDialogOpen(true) }}>
+                    <EditIcon /></IconButton></Tooltip>
+                  <Tooltip title="删除"><IconButton size="small" color="error" onClick={() => setDeleteSubjectTarget(s)}>
+                    <DeleteIcon /></IconButton></Tooltip>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
+  )
+
+  // ── Knowledge / 知识点管理 (paginated) ──────────────────────────────────────
+  const renderKnowledge = () => (
+    <Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        <FormControl size="small" sx={{ minWidth: 220 }}>
+          <InputLabel>按科目筛选</InputLabel>
+          <Select label="按科目筛选" value={kpSubjectFilter}
+            onChange={(e) => { setKpSubjectFilter(e.target.value); setKpPage(0) }}>
+            <MenuItem value="">全部科目</MenuItem>
+            {subjects.map((s) => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
+          </Select>
+        </FormControl>
+        <Typography variant="body2" color="text.secondary">共 {kpTotal} 个知识点</Typography>
+        <Box sx={{ flexGrow: 1 }} />
+        <Button variant="contained" startIcon={<AddIcon />} size="small"
+          onClick={() => { setEditingKp(null); setKpDialogOpen(true) }}>
+          新建知识点
+        </Button>
+      </Box>
+
+      <Alert severity="info" sx={{ mb: 2 }}>
+        知识点用于关联题目，帮助分析考生薄弱环节。新建题目时可同时指定归属知识点。
+      </Alert>
+
+      <TableContainer component={Paper}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>知识点名称</TableCell>
+              <TableCell>所属科目</TableCell>
+              <TableCell>编码</TableCell>
+              <TableCell>章节</TableCell>
+              <TableCell>重要度</TableCell>
+              <TableCell>考频</TableCell>
+              <TableCell>关联题目</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {knowledgePoints.map((k) => (
+              <TableRow key={k.id} hover>
+                <TableCell sx={{ fontWeight: 500 }}>{k.name}</TableCell>
+                <TableCell>
+                  <Chip label={getSubjectName(subjects, k.subject_id)} size="small" />
+                </TableCell>
+                <TableCell>{k.code || '—'}</TableCell>
+                <TableCell>{getLevelLabel(k.level)}</TableCell>
+                <TableCell>
+                  <Chip label={`★ ${k.importance}`} size="small"
+                    color={k.importance >= 4 ? 'error' : k.importance >= 3 ? 'warning' : 'default'} />
+                </TableCell>
+                <TableCell>{k.frequency}</TableCell>
+                <TableCell>
+                  <Chip label={`${k.question_count ?? 0} 题`} size="small"
+                    color={(k.question_count ?? 0) === 0 ? 'warning' : 'success'} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <TablePagination
+        component="div"
+        count={kpTotal}
+        page={kpPage}
+        onPageChange={handleKpPageChange}
+        rowsPerPage={kpPageSize}
+        onRowsPerPageChange={handleKpRowsChange}
+        rowsPerPageOptions={[10, 20, 50, { label: '全部', value: -1 }]}
+        labelRowsPerPage="每页:"
+        labelDisplayedRows={({ from, to, count }) => `${from}-${to} 共 ${count}`}
+      />
+    </Box>
+  )
+
+  // ── Import ─────────────────────────────────────────────────────────────────
+  const handleDownloadTemplate = async () => {
+    try { await downloadImportTemplate() } catch { enqueueSnackbar('模板下载失败', { variant: 'error' }) }
+  }
+
+  const renderImport = () => (
+    <Box>
+      {/* Excel/CSV 批量导入 */}
+      <Card sx={{ mb: 3 }}>
+        <CardContent>
+          <Typography variant="h6" sx={{ mb: 1 }}>📥 Excel / CSV 批量导入题库</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            下载模板，按要求填写后上传。支持 .xlsx / .csv。
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap' }}>
+            <Button variant="outlined" onClick={handleDownloadTemplate}>下载导入模板</Button>
+            <Button variant="contained" component="label">
+              选择文件并预览
+              <input hidden type="file" accept=".xlsx,.csv"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFileSelect(f) }} />
+            </Button>
+            {importFile && (
+              <Button variant="contained" color="success" disabled={importing || importPreview.length === 0}
+                onClick={handleImportConfirm}>
+                {importing ? '导入中…' : `确认导入（${importPreview.length}）`}
+              </Button>
+            )}
+          </Box>
+          {importPreview.length > 0 && (
+            <TableContainer component={Paper} sx={{ maxHeight: 360 }}>
+              <Table size="small" stickyHeader>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>行</TableCell><TableCell>科目代码</TableCell>
+                    <TableCell>题型</TableCell><TableCell>难度</TableCell>
+                    <TableCell sx={{ maxWidth: 280 }}>题干</TableCell>
+                    <TableCell>答案</TableCell><TableCell>状态</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {importPreview.map((row) => (
+                    <TableRow key={row.row_num}
+                      sx={row.parsed._valid === 'true' ? {} : { bgcolor: 'error.light' }}>
+                      <TableCell>{row.row_num}</TableCell>
+                      <TableCell>{row.parsed.subject_code}</TableCell>
+                      <TableCell>{row.parsed.type}</TableCell>
+                      <TableCell>{row.parsed.difficulty}</TableCell>
+                      <TableCell sx={{ maxWidth: 280, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {row.parsed.content}
+                      </TableCell>
+                      <TableCell>{row.parsed.answer}</TableCell>
+                      <TableCell>
+                        {row.parsed._valid === 'true'
+                          ? <Chip label="有效" size="small" color="success" />
+                          : <Chip label={row.parsed._error || '无效'} size="small" color="error" />}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+          {importResult && (
+            <Alert severity={importResult.errors.length > 0 ? 'warning' : 'success'} sx={{ mt: 2 }}>
+              导入完成：新建 {importResult.created}，更新 {importResult.updated}，跳过 {importResult.skipped}
+              {importResult.errors.length > 0 && (
+                <Box component="ul" sx={{ m: 0, pl: 2 }}>
+                  {importResult.errors.slice(0, 10).map((e, i) => <li key={i}>第 {e.row} 行：{e.message}</li>)}
+                </Box>
+              )}
+            </Alert>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* AI 内容生成 */}
+      <Card>
+        <CardContent>
+          <Typography variant="h6" sx={{ mb: 2 }}>🤖 AI 从内容生成题目</Typography>
+          <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+            <FormControl size="small" sx={{ minWidth: 200 }}>
+              <InputLabel>科目</InputLabel>
+              <Select label="科目" value={genSubject} onChange={(e) => setGenSubject(e.target.value)}>
+                {subjects.map((s) => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
+              </Select>
+            </FormControl>
+            <FormControl size="small" sx={{ minWidth: 120 }}>
+              <InputLabel>难度</InputLabel>
+              <Select label="难度" value={genDifficulty} onChange={(e) => setGenDifficulty(e.target.value)}>
+                {DIFFICULTIES.map((d) => <MenuItem key={d.value} value={d.value}>{d.label}</MenuItem>)}
+              </Select>
+            </FormControl>
+            <TextField label="数量" type="number" size="small" value={genCount}
+              onChange={(e) => setGenCount(parseInt(e.target.value) || 5)} sx={{ width: 80 }} />
+          </Box>
+          <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+            {QUESTION_TYPES.map((t) => (
+              <Chip key={t.value} label={t.label} onClick={() => handleTypeToggle(t.value)}
+                color={genTypes.includes(t.value) ? 'primary' : 'default'}
+                variant={genTypes.includes(t.value) ? 'filled' : 'outlined'} />
+            ))}
+          </Box>
+          <TextField label="输入内容（教材文字、考纲等）" value={genContent}
+            onChange={(e) => setGenContent(e.target.value)} fullWidth multiline rows={4} sx={{ mb: 2 }}
+            placeholder="粘贴题目相关的教材内容、考纲描述等，AI 将据此生成模拟题目…" />
+          {genError && <Alert severity="error" sx={{ mb: 2 }}>{genError}</Alert>}
+          <Box sx={{ display: 'flex', gap: 2 }}>
+            <Button variant="contained" onClick={handleGenerate} disabled={generating}>
+              {generating ? '生成中…' : '生成题目'}
+            </Button>
+            {genPreview.length > 0 && (
+              <Button variant="outlined" color="success" onClick={handleBatchImport}>
+                全部入库 ({genPreview.length})
+              </Button>
+            )}
+          </Box>
+          {genPreview.length > 0 && (
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="subtitle1" sx={{ mb: 1 }}>生成预览</Typography>
+              {genPreview.map((q, idx) => (
+                <Paper key={idx} sx={{ p: 2, mb: 2 }}>
+                  <Typography variant="body2" sx={{ mb: 1 }}>
+                    <Chip label={getTypeLabel(q.type)} size="small" />{' '}
+                    <Chip label={q.difficulty} size="small" color={getDifficultyColor(q.difficulty) as any} />
+                  </Typography>
+                  <TextField label="题干" value={q.content} fullWidth size="small"
+                    onChange={(e) => handleGenQuestionChange(idx, 'content', e.target.value)} sx={{ mb: 1 }} />
+                  <TextField label="答案" value={q.answer} fullWidth size="small"
+                    onChange={(e) => handleGenQuestionChange(idx, 'answer', e.target.value)} />
+                </Paper>
+              ))}
+            </Box>
+          )}
+        </CardContent>
+      </Card>
+    </Box>
+  )
+
+  // ── Render ───────────────────────────────────────────────────────────────────
+  if (!isAdmin) return null
   if (loading) {
     return (
-      <Container maxWidth="lg" sx={{ py: 4 }}>
-        <LinearProgress />
-        <Typography align="center" sx={{ mt: 2 }}>
-          加载管理数据中...
-        </Typography>
-      </Container>
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
+        <LinearProgress sx={{ width: 400 }} />
+      </Box>
     )
   }
 
   return (
-    <Container maxWidth="lg" sx={{ py: 4 }}>
-      {error && (
-        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
+    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+      {/* Sidebar */}
+      <Drawer
+        variant="permanent"
+        sx={{
+          width: DRAWER_WIDTH,
+          flexShrink: 0,
+          '& .MuiDrawer-paper': {
+            width: DRAWER_WIDTH,
+            boxSizing: 'border-box',
+            top: 0,
+            height: '100vh',
+            display: 'flex',
+            flexDirection: 'column',
+            borderRight: '1px solid',
+            borderColor: 'divider',
+          },
+        }}
+      >
+        {/* Brand header */}
+        <Box sx={{ px: 2.5, py: 2.5, display: 'flex', alignItems: 'center', gap: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+          <Avatar sx={{ bgcolor: 'primary.main', width: 38, height: 38 }}><MenuBookIcon fontSize="small" /></Avatar>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>考研刷题平台</Typography>
+            <Typography variant="caption" color="text.secondary">管理后台</Typography>
+          </Box>
+        </Box>
 
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          后台管理
-        </Typography>
-        <Button variant="outlined" onClick={loadData}>
-          刷新
-        </Button>
+        {/* Nav */}
+        <List sx={{ flexGrow: 1, px: 1.5, py: 1.5 }}>
+          {SECTION_META.map((item) => {
+            const active = section === item.key
+            return (
+              <ListItem key={item.key} disablePadding sx={{ mb: 0.5 }}>
+                <ListItemButton selected={active} onClick={() => setSection(item.key)}
+                  sx={{
+                    borderRadius: 2,
+                    mx: 0.5,
+                    '&.Mui-selected': { bgcolor: 'primary.light', color: 'primary.dark', fontWeight: 600 },
+                    '&.Mui-selected:hover': { bgcolor: 'primary.light' },
+                    '&.Mui-selected .MuiListItemIcon-root': { color: 'primary.dark' },
+                  }}>
+                  <ListItemIcon sx={{ minWidth: 36 }}>{item.icon}</ListItemIcon>
+                  <ListItemText primary={item.label} />
+                </ListItemButton>
+              </ListItem>
+            )
+          })}
+        </List>
+
+        {/* User footer */}
+        <Box sx={{ px: 2, py: 2, borderTop: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Avatar sx={{ bgcolor: 'grey.400', width: 32, height: 32, fontSize: 14 }}>
+            {((user?.email || 'A')[0] || 'A').toUpperCase()}
+          </Avatar>
+          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+            <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>{user?.email}</Typography>
+            <Typography variant="caption" color="text.secondary">管理员</Typography>
+          </Box>
+          <Tooltip title="退出登录">
+            <IconButton size="small" onClick={() => { logout(); navigate('/login') }}>
+              <LogoutIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Box>
+      </Drawer>
+
+      {/* Main content */}
+      <Box sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        {/* Top bar */}
+        <Box sx={{ position: 'sticky', top: 0, zIndex: 10, bgcolor: 'background.paper', borderBottom: '1px solid', borderColor: 'divider', px: 3, py: 1.5, display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 700 }}>{sectionTitle}</Typography>
+          <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => {
+            loadBaseData()
+            if (section === 'questions') loadQuestionsPage(questionPage, questionPageSize)
+            if (section === 'knowledge') loadKpPage(kpPage, kpPageSize)
+          }} size="small">刷新</Button>
+        </Box>
+
+        {/* Page content */}
+        <Box sx={{ flexGrow: 1, p: 3 }}>
+          {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
+          {section === 'dashboard'   && renderDashboard()}
+          {section === 'users'       && renderUsers()}
+          {section === 'questions'  && renderQuestions()}
+          {section === 'subjects'   && renderSubjects()}
+          {section === 'knowledge'   && renderKnowledge()}
+          {section === 'import'     && renderImport()}
+        </Box>
       </Box>
 
-      {/* 统计卡片 */}
-      {stats && (
-        <Grid container spacing={2} sx={{ mb: 3 }}>
-          <Grid item xs={6} md={2}>
-            <Card>
-              <CardContent sx={{ textAlign: 'center' }}>
-                <Typography variant="h4" color="primary">
-                  {stats.total_users}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  用户
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid item xs={6} md={2}>
-            <Card>
-              <CardContent sx={{ textAlign: 'center' }}>
-                <Typography variant="h4" color="secondary">
-                  {stats.total_questions}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  题目
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid item xs={6} md={2}>
-            <Card>
-              <CardContent sx={{ textAlign: 'center' }}>
-                <Typography variant="h4" color="success.main">
-                  {stats.total_subjects}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  科目
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid item xs={6} md={2}>
-            <Card>
-              <CardContent sx={{ textAlign: 'center' }}>
-                <Typography variant="h4" color="warning.main">
-                  {stats.total_sessions}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  测试
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid item xs={6} md={2}>
-            <Card>
-              <CardContent sx={{ textAlign: 'center' }}>
-                <Typography variant="h4" color="info.main">
-                  {stats.total_plans}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  计划
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid item xs={6} md={2}>
-            <Card sx={{ height: '100%', display: 'flex', alignItems: 'center' }}>
-              <CardContent sx={{ textAlign: 'center', width: '100%' }}>
-                <Button variant="contained" size="small" onClick={() => setSeedOpen(true)}>
-                  种子数据
-                </Button>
-              </CardContent>
-            </Card>
-          </Grid>
-        </Grid>
-      )}
+      {/* Question Detail */}
+      {renderQuestionDetail()}
 
-      {/* Tabs */}
-      <Paper sx={{ width: '100%' }}>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
-          <Tab label="用户管理" />
-          <Tab label="题目管理" />
-          <Tab label="科目管理" />
-          <Tab label="知识点复核" />
-          <Tab label="题库导入" />
-        </Tabs>
+      {/* ── Dialogs ─────────────────────────────────────────────────────────── */}
+      <UserDialog
+        open={userDialogOpen} editing={!!editingUser}
+        initial={editingUser ? { email: editingUser.email, password: '', nickname: editingUser.nickname ?? '', role: editingUser.role as 'student' | 'admin' } : undefined}
+        onSave={handleSaveUser}
+        onClose={() => { setUserDialogOpen(false); setEditingUser(null) }}
+      />
+      <ConfirmDialog
+        open={!!deleteUserTarget} title="删除用户"
+        message={`确定要删除用户「${deleteUserTarget?.email}」吗？此操作不可恢复。`}
+        loading={deleteUserLoading} onConfirm={handleDeleteUser}
+        onClose={() => setDeleteUserTarget(null)}
+      />
 
-        {/* 用户管理 */}
-        <TabPanel value={tab} index={0}>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>ID</TableCell>
-                  <TableCell>邮箱</TableCell>
-                  <TableCell>昵称</TableCell>
-                  <TableCell>角色</TableCell>
-                  <TableCell>注册时间</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {users.map((u) => (
-                  <TableRow key={u.id}>
-                    <TableCell sx={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {u.id.slice(0, 8)}...
-                    </TableCell>
-                    <TableCell>{u.email}</TableCell>
-                    <TableCell>{u.nickname || '-'}</TableCell>
-                    <TableCell>
-                      <Chip
-                        label={u.role}
-                        size="small"
-                        color={u.role === 'ADMIN' ? 'primary' : 'default'}
-                      />
-                    </TableCell>
-                    <TableCell>{new Date(u.created_at).toLocaleString()}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </TabPanel>
+      <SubjectDialog
+        open={subjectDialogOpen} editing={!!editingSubject}
+        initial={editingSubject ? {
+          name: editingSubject.name, code: editingSubject.code, category: editingSubject.category,
+          year: String(editingSubject.year), total_score: String(editingSubject.total_score),
+          pass_score: String(editingSubject.pass_score ?? 60), description: '', is_active: editingSubject.is_active,
+        } : undefined}
+        onSave={handleSaveSubject}
+        onClose={() => { setSubjectDialogOpen(false); setEditingSubject(null) }}
+      />
+      <ConfirmDialog
+        open={!!deleteSubjectTarget} title="删除科目"
+        message={`确定要删除科目「${deleteSubjectTarget?.name}」吗？该操作将同时删除所有关联题目。`}
+        loading={deleteSubjectLoading} onConfirm={handleDeleteSubject}
+        onClose={() => setDeleteSubjectTarget(null)}
+      />
 
-        {/* 题目管理 */}
-        <TabPanel value={tab} index={1}>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>类型</TableCell>
-                  <TableCell>难度</TableCell>
-                  <TableCell>内容</TableCell>
-                  <TableCell>知识点</TableCell>
-                  <TableCell>答案</TableCell>
-                  <TableCell>来源</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {questions.map((q) => {
-                  const kps = kpBySubject[q.subject_id] || []
-                  const currentKp = kps.find((k) => k.id === q.knowledge_point_id)
-                  return (
-                    <TableRow key={q.id}>
-                      <TableCell>
-                        <Chip label={getTypeLabel(q.type)} size="small" />
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={q.difficulty}
-                          size="small"
-                          color={getDifficultyColor(q.difficulty) as any}
-                        />
-                      </TableCell>
-                      <TableCell sx={{ maxWidth: 380 }}>
-                        {q.content.length > 60 ? q.content.slice(0, 60) + '...' : q.content}
-                      </TableCell>
-                      <TableCell sx={{ minWidth: 180 }}>
-                        <FormControl size="small" fullWidth disabled={savingKp === q.id}>
-                          <Select
-                            value={q.knowledge_point_id || ''}
-                            displayEmpty
-                            onChange={(e) =>
-                              handleKpChange(q.id, e.target.value || null)
-                            }
-                          >
-                            <MenuItem value="">（未标注）</MenuItem>
-                            {kps.map((k) => (
-                              <MenuItem key={k.id} value={k.id}>
-                                {k.name}
-                              </MenuItem>
-                            ))}
-                          </Select>
-                        </FormControl>
-                        {currentKp && (
-                          <Typography variant="caption" color="text.secondary">
-                            重要度 {currentKp.importance} · 考频 {currentKp.frequency} · {currentKp.question_count} 题
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>{q.answer}</TableCell>
-                      <TableCell>{q.source || '-'}</TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </TabPanel>
+      <QuestionDialog
+        open={questionDialogOpen} editing={!!editingQuestion}
+        initial={editingQuestion ? questionFormFromQ(editingQuestion) : undefined}
+        subjects={subjects}
+        onSave={handleSaveQuestion}
+        onClose={() => { setQuestionDialogOpen(false); setEditingQuestion(null) }}
+      />
+      <ConfirmDialog
+        open={!!deleteQuestionTarget} title="删除题目"
+        message="确定要删除该题目吗？此操作不可恢复。"
+        loading={deleteQuestionLoading} onConfirm={handleDeleteQuestion}
+        onClose={() => setDeleteQuestionTarget(null)}
+      />
 
-        {/* 科目管理 */}
-        <TabPanel value={tab} index={2}>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>代码</TableCell>
-                  <TableCell>名称</TableCell>
-                  <TableCell>分类</TableCell>
-                  <TableCell>年份</TableCell>
-                  <TableCell>总分</TableCell>
-                  <TableCell>状态</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {subjects.map((s) => (
-                  <TableRow key={s.id}>
-                    <TableCell>{s.code}</TableCell>
-                    <TableCell>{s.name}</TableCell>
-                    <TableCell>
-                      <Chip label={s.category} size="small" />
-                    </TableCell>
-                    <TableCell>{s.year}</TableCell>
-                    <TableCell>{s.total_score}</TableCell>
-                    <TableCell>
-                      <Chip
-                        label={s.is_active ? '启用' : '禁用'}
-                        size="small"
-                        color={s.is_active ? 'success' : 'default'}
-                      />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </TabPanel>
+      <KpDialog
+        open={kpDialogOpen} editing={!!editingKp}
+        initial={editingKp ? {
+          name: editingKp.name, subject_id: editingKp.subject_id, code: editingKp.code ?? '',
+          level: editingKp.level ?? 1, importance: editingKp.importance ?? 3, frequency: editingKp.frequency ?? 1,
+        } : undefined}
+        subjects={subjects}
+        onSave={handleSaveKp}
+        onClose={() => { setKpDialogOpen(false); setEditingKp(null) }}
+      />
 
-        {/* 知识点复核 */}
-        <TabPanel value={tab} index={3}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
-            <FormControl size="small" sx={{ minWidth: 220 }}>
-              <InputLabel>按科目筛选</InputLabel>
-              <Select
-                label="按科目筛选"
-                value={kpSubjectFilter}
-                onChange={(e) => setKpSubjectFilter(e.target.value)}
-              >
-                <MenuItem value="">全部科目</MenuItem>
-                {subjects.map((s) => (
-                  <MenuItem key={s.id} value={s.id}>
-                    {s.name}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <Typography variant="body2" color="text.secondary">
-              共 {knowledgePoints.filter((k) => !kpSubjectFilter || k.subject_id === kpSubjectFilter).length} 个知识点
-            </Typography>
-          </Box>
-          <Alert severity="info" sx={{ mb: 2 }}>
-            自动标注（P0-2）为 v1 关键词匹配，可能将同科题目归入次优知识点。可在「题目管理」中逐题调整知识点，下方为各知识点题量/重要度/考频总览。
-          </Alert>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>知识点</TableCell>
-                  <TableCell>科目</TableCell>
-                  <TableCell>层级</TableCell>
-                  <TableCell>重要度</TableCell>
-                  <TableCell>考频</TableCell>
-                  <TableCell>题量</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {knowledgePoints
-                  .filter((k) => !kpSubjectFilter || k.subject_id === kpSubjectFilter)
-                  .map((k) => {
-                    const subj = subjects.find((s) => s.id === k.subject_id)
-                    return (
-                      <TableRow key={k.id}>
-                        <TableCell>{k.name}</TableCell>
-                        <TableCell>{subj?.name || k.subject_id.slice(0, 8)}</TableCell>
-                        <TableCell>{k.level}</TableCell>
-                        <TableCell>
-                          <Chip label={`★${k.importance}`} size="small" color={k.importance >= 4 ? 'error' : k.importance >= 3 ? 'warning' : 'default'} />
-                        </TableCell>
-                        <TableCell>{k.frequency}</TableCell>
-                        <TableCell>
-                          <Chip label={`${k.question_count} 题`} size="small" color={k.question_count === 0 ? 'warning' : 'success'} />
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </TabPanel>
-
-        {/* Tab 4: 题库导入 */}
-        <TabPanel value={tab} index={4}>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-
-            {/* ── Section 1: Excel/CSV 批量导入 ── */}
-            <Card>
-              <CardContent>
-                <Typography variant="h6" gutterBottom>
-                  📥 Excel / CSV 批量导入
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  支持 .xlsx、.xls、.csv 格式。请先下载模板，确保字段名与表头一致。
-                </Typography>
-                <Box sx={{ display: 'flex', gap: 2, mb: 3 }}>
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    onClick={handleDownloadTemplate}
-                  >
-                    下载导入模板
-                  </Button>
-                  <Button
-                    variant="contained"
-                    component="label"
-                    size="small"
-                  >
-                    选择文件
-                    <input
-                      type="file"
-                      accept=".xlsx,.xls,.csv"
-                      hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0]
-                        if (f) handleFileSelect(f)
-                        e.target.value = ''
-                      }}
-                    />
-                  </Button>
-                </Box>
-
-                {/* 文件信息 */}
-                {importFile && (
-                  <Alert severity="info" sx={{ mb: 2 }}>
-                    已选择文件：<strong>{importFile.name}</strong>
-                    {importTotalRows > 0 && `（共 ${importTotalRows} 行数据）`}
-                  </Alert>
-                )}
-
-                {/* 预览表格 */}
-                {importPreview.length > 0 && (
-                  <Box sx={{ mb: 3 }}>
-                    <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                      预览（前 10 行，字段名 = Excel 表头）
-                    </Typography>
-                    <TableContainer component={Paper} sx={{ maxHeight: 320 }}>
-                      <Table size="small" stickyHeader>
-                        <TableHead>
-                          <TableRow>
-                            <TableCell sx={{ bgcolor: 'grey.100', minWidth: 60 }}>行号</TableCell>
-                            {Object.keys(importPreview[0].parsed).map((col) => (
-                              <TableCell key={col} sx={{ bgcolor: 'grey.100', minWidth: 120 }}>
-                                {col}
-                              </TableCell>
-                            ))}
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {importPreview.map((row) => (
-                            <TableRow key={row.row_num}>
-                              <TableCell>{row.row_num}</TableCell>
-                              {Object.values(row.parsed).map((val, i) => (
-                                <TableCell key={i}>{String(val)}</TableCell>
-                              ))}
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  </Box>
-                )}
-
-                {/* 导入结果 */}
-                {importResult && (
-                  <Alert
-                    severity={importResult.errors.length > 0 ? 'warning' : 'success'}
-                    sx={{ mb: 2 }}
-                  >
-                    <Typography variant="body2">
-                      ✅ 新建 <strong>{importResult.created}</strong> 条　
-                      🔄 更新 <strong>{importResult.updated}</strong> 条　
-                      ⏭ 跳过 <strong>{importResult.skipped}</strong> 条
-                      {importResult.errors.length > 0 && (
-                        <>　❌ 错误 <strong>{importResult.errors.length}</strong> 条</>
-                      )}
-                    </Typography>
-                    {importResult.errors.length > 0 && (
-                      <Box component="ul" sx={{ m: 0, mt: 1, pl: 2 }}>
-                        {importResult.errors.slice(0, 5).map((e) => (
-                          <li key={e.row}>
-                            <Typography variant="caption">
-                              第 {e.row} 行：{e.message}
-                            </Typography>
-                          </li>
-                        ))}
-                        {importResult.errors.length > 5 && (
-                          <Typography variant="caption">
-                            …还有 {importResult.errors.length - 5} 条错误
-                          </Typography>
-                        )}
-                      </Box>
-                    )}
-                  </Alert>
-                )}
-
-                {/* 导入按钮 */}
-                {importFile && (
-                  <Button
-                    variant="contained"
-                    color="primary"
-                    disabled={importing || importPreview.length === 0}
-                    onClick={handleImportConfirm}
-                  >
-                    {importing ? '导入中…' : '确认导入'}
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* ── Section 2: AI 内容生成 ── */}
-            <Card>
-              <CardContent>
-                <Typography variant="h6" gutterBottom>
-                  🤖 AI 内容生成题目
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                  输入知识点、教材内容或考纲文字，AI 自动生成结构化题目。生成后可预览、编辑，确认后批量入库。
-                </Typography>
-
-                {/* 配置表单 */}
-                <Grid container spacing={2} sx={{ mb: 3 }}>
-                  <Grid item xs={12} sm={6} md={3}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel>科目</InputLabel>
-                      <Select
-                        label="科目"
-                        value={genSubject}
-                        onChange={(e) => setGenSubject(e.target.value)}
-                      >
-                        {subjects.map((s) => (
-                          <MenuItem key={s.id} value={s.id}>
-                            {s.name}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={6} sm={3} md={2}>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="题目数量"
-                      type="number"
-                      inputProps={{ min: 1, max: 50 }}
-                      value={genCount}
-                      onChange={(e) => setGenCount(Number(e.target.value))}
-                    />
-                  </Grid>
-                  <Grid item xs={6} sm={3} md={2}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel>难度</InputLabel>
-                      <Select
-                        label="难度"
-                        value={genDifficulty}
-                        onChange={(e) => setGenDifficulty(e.target.value)}
-                      >
-                        <MenuItem value="easy">简单</MenuItem>
-                        <MenuItem value="medium">中等</MenuItem>
-                        <MenuItem value="hard">困难</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                </Grid>
-
-                {/* 题型多选 */}
-                <Box sx={{ mb: 3 }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                    题型（可多选）
-                  </Typography>
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                    {QUESTION_TYPES.map((t) => (
-                      <Chip
-                        key={t.value}
-                        label={t.label}
-                        clickable
-                        color={genTypes.includes(t.value) ? 'primary' : 'default'}
-                        onClick={() => handleTypeToggle(t.value)}
-                        variant={genTypes.includes(t.value) ? 'filled' : 'outlined'}
-                      />
-                    ))}
-                  </Box>
-                </Box>
-
-                {/* 内容输入 */}
-                <TextField
-                  fullWidth
-                  multiline
-                  minRows={8}
-                  label="内容输入"
-                  placeholder="粘贴知识点、教材内容或考纲文字，AI 将据此生成题目…"
-                  value={genContent}
-                  onChange={(e) => setGenContent(e.target.value)}
-                  sx={{ mb: 3 }}
-                />
-
-                {/* 错误提示 */}
-                {genError && (
-                  <Alert severity="error" sx={{ mb: 2 }} onClose={() => setGenError(null)}>
-                    {genError}
-                  </Alert>
-                )}
-
-                <Button
-                  variant="contained"
-                  disabled={generating || !genSubject || !genContent.trim()}
-                  onClick={handleGenerate}
-                  sx={{ mb: 4 }}
-                >
-                  {generating ? '🤖 AI 生成中…' : '🔍 生成预览'}
-                </Button>
-
-                {/* 生成结果预览 */}
-                {genPreview.length > 0 && (
-                  <Box>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                      <Typography variant="subtitle1">
-                        预览（共 {genPreview.length} 道）— 可直接编辑后再入库
-                      </Typography>
-                      <Button variant="contained" color="success" onClick={handleBatchImport}>
-                        ✅ 批量入库
-                      </Button>
-                    </Box>
-
-                    {genPreview.map((q, idx) => (
-                      <Paper key={q.id || idx} variant="outlined" sx={{ p: 2, mb: 2 }}>
-                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1 }}>
-                          <Chip
-                            label={getTypeName(q.type)}
-                            size="small"
-                            color="primary"
-                          />
-                          <Chip
-                            label={q.difficulty}
-                            size="small"
-                            color={DIFFICULTY_COLORS[q.difficulty || 'medium'] as any}
-                          />
-                        </Box>
-
-                        {/* 题干 */}
-                        <TextField
-                          fullWidth
-                          size="small"
-                          label="题干"
-                          multiline
-                          minRows={2}
-                          value={q.content}
-                          onChange={(e) => handleGenQuestionChange(idx, 'content', e.target.value)}
-                          sx={{ mb: 1 }}
-                        />
-
-                        {/* 选项（单选题/多选题） */}
-                        {q.options && q.options.length > 0 && (
-                          <Box sx={{ mb: 1 }}>
-                            <Typography variant="caption" color="text.secondary">
-                              选项（点击编辑）
-                            </Typography>
-                            {q.options.map((opt, oi) => (
-                              <Box key={oi} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                <Typography variant="body2" sx={{ minWidth: 24, fontWeight: 'bold' }}>
-                                  {opt.key}.
-                                </Typography>
-                                <TextField
-                                  size="small"
-                                  fullWidth
-                                  value={opt.text}
-                                  onChange={(e) => {
-                                    const newOpts = [...(q.options || [])]
-                                    newOpts[oi] = { ...newOpts[oi], text: e.target.value }
-                                    handleGenQuestionChange(idx, 'options', newOpts)
-                                  }}
-                                />
-                              </Box>
-                            ))}
-                          </Box>
-                        )}
-
-                        {/* 答案 */}
-                        <TextField
-                          fullWidth
-                          size="small"
-                          label="答案"
-                          value={q.answer}
-                          onChange={(e) => handleGenQuestionChange(idx, 'answer', e.target.value)}
-                          sx={{ mb: 1 }}
-                          placeholder={q.options ? '如：A' : '填写答案内容'}
-                        />
-
-                        {/* 解析 */}
-                        <TextField
-                          fullWidth
-                          size="small"
-                          label="解析（可选）"
-                          multiline
-                          minRows={2}
-                          value={q.analysis || ''}
-                          onChange={(e) => handleGenQuestionChange(idx, 'analysis', e.target.value)}
-                        />
-                      </Paper>
-                    ))}
-                  </Box>
-                )}
-              </CardContent>
-            </Card>
-
-          </Box>
-        </TabPanel>
-      </Paper>
-
-      {/* 种子数据对话框 */}
-      <Dialog open={seedOpen} onClose={() => setSeedOpen(false)}>
-        <DialogTitle>生成种子数据</DialogTitle>
-        <DialogContent>
-          <Typography>
-            将创建 3-5 道测试题目，用于开发验证。题目将添加到第一个科目中。
-          </Typography>
-        </DialogContent>
+      {/* Seed dialog */}
+      <Dialog open={seedOpen} onClose={() => setSeedOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>种子数据</DialogTitle>
+        <DialogContent><Typography>将创建政治、数学、英语、专业课各 5 道示例题目，帮助快速体验平台功能。</Typography></DialogContent>
         <DialogActions>
-          <Button onClick={() => setSeedOpen(false)}>取消</Button>
-          <Button onClick={handleSeed} disabled={seeding} variant="contained">
-            {seeding ? '生成中...' : '确认生成'}
-          </Button>
+          <Button onClick={() => setSeedOpen(false)} disabled={seeding}>取消</Button>
+          <Button variant="contained" onClick={handleSeed} disabled={seeding}>{seeding ? '创建中…' : '确认创建'}</Button>
         </DialogActions>
       </Dialog>
-    </Container>
+    </Box>
   )
 }

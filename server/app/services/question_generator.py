@@ -42,9 +42,11 @@ def generate_questions_from_content(
     # Normalise difficulty
     diff = _norm_difficulty(difficulty)
 
-    # Fallback if content is too short
-    if len(content.strip()) < 20:
-        content = _generic_kaoyan_fallback(content)
+    # IMPORTANT: do NOT replace short user content with a hard-coded CS/408
+    # topic pool. A short topic phrase (e.g. "中国特色社会主义") must stay
+    # on-topic for the selected subject; sentence extraction below handles
+    # short phrases gracefully. Sentence extraction then runs on the user's
+    # own words so generated questions match the chosen subject.
 
     # Extract facts / key sentences
     sentences = _extract_sentences(content)
@@ -73,7 +75,28 @@ def generate_questions_from_content(
                 # If generation fails for one sentence, skip silently
                 pass
 
-    # If we fell short (e.g. too few sentences), backfill with fallback items
+    # If we fell short (e.g. too few sentences), backfill by RE-USING the user's
+    # own content so generated questions stay on-topic for the selected subject
+    # instead of drifting to a hard-coded CS/408 topic pool.
+    while len(questions) < count and sentences:
+        idx = _pick_unused(used_indices, len(sentences))
+        if idx is None:
+            # exhausted unique sentences — allow reuse with a random pick
+            idx = random.randrange(len(sentences))
+        used_indices.add(idx)
+        sentence = sentences[idx]
+        qtype = random.choice(types)
+        prev_len = len(questions)
+        try:
+            q = _generate_one(sentence, qtype, diff)
+            questions.append(q)
+        except Exception:
+            pass
+        # Safety: avoid an infinite loop if generation keeps failing
+        if len(questions) == prev_len:
+            break
+
+    # Absolute last resort: only when there is genuinely no usable content.
     while len(questions) < count:
         q = _generate_fallback_question(types, diff)
         questions.append(q)
@@ -95,9 +118,14 @@ def _extract_sentences(text: str) -> list[str]:
     sentences = []
     for s in raw:
         s = s.strip()
-        # Skip empty / too-short / pure connective fragments
-        if len(s) >= 8 and not _is_connective(s):
+        # Skip empty / pure connective fragments
+        if len(s) >= 4 and not _is_connective(s):
             sentences.append(s)
+    if not sentences:
+        # Whole input may be a short topic/phrase without sentence terminators.
+        t = text.strip()
+        if len(t) >= 2:
+            sentences.append(t)
     return sentences
 
 

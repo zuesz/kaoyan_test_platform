@@ -36,6 +36,7 @@ import {
   optionsToArray,
   TEST_MODE_LABELS,
 } from '../services/testService'
+import { markSubjectDone } from '../utils/homeConfig'
 
 interface TestResult {
   id: string
@@ -85,6 +86,15 @@ interface RubricItem {
 export default function TestResultPage() {
   const { sessionId } = useParams<{ sessionId: string }>()
   const navigate = useNavigate()
+  // 返回首页：标记本单科测试完成（若由首页发起），并恢复首页配置页
+  const handleBackHome = () => {
+    const pending = sessionStorage.getItem('kaoyan_pending_done')
+    if (pending) {
+      markSubjectDone(pending)
+      sessionStorage.removeItem('kaoyan_pending_done')
+    }
+    navigate('/')
+  }
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [result, setResult] = useState<TestResult | null>(null)
@@ -579,16 +589,9 @@ export default function TestResultPage() {
               再练一次
             </Button>
             <Button
-              variant="outlined"
-              size="large"
-              onClick={() => navigate('/study-plan')}
-            >
-              查看复习方案
-            </Button>
-            <Button
               variant="text"
               size="large"
-              onClick={() => navigate('/')}
+              onClick={handleBackHome}
             >
               返回首页
             </Button>

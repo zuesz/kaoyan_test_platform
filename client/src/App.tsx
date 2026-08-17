@@ -1,5 +1,5 @@
 import React from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { CssBaseline, ThemeProvider, createTheme } from '@mui/material'
 import { LocalizationProvider } from '@mui/x-date-pickers'
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns'
@@ -17,9 +17,11 @@ import {
   ProfilePage,
   SettingsPage,
   HistoryPage,
+  LoginPage,
 } from './pages'
 import AdminPage from './pages/AdminPage'
 import PublicResultsPage from './pages/PublicResultsPage'
+import { useAuthStore } from './stores/authStore'
 
 // 创建主题
 const theme = createTheme({
@@ -63,6 +65,19 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <Layout>{children}</Layout>
 }
 
+// 后台管理路由：需登录且为管理员，否则重定向
+function AdminRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, user } = useAuthStore()
+  const location = useLocation()
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />
+  }
+  if (user?.role !== 'admin') {
+    return <Navigate to="/" replace />
+  }
+  return <Layout>{children}</Layout>
+}
+
 function App() {
   return (
     <ThemeProvider theme={theme}>
@@ -73,6 +88,9 @@ function App() {
             <Routes>
               {/* 首页：直接开始刷题 */}
               <Route path="/" element={<HomePage />} />
+
+              {/* 登录页 */}
+              <Route path="/login" element={<LoginPage />} />
 
               {/* 游客和登录用户均可访问 */}
               <Route path="/practice" element={<PracticePage />} />
@@ -86,7 +104,7 @@ function App() {
               <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
               <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
-              <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />
+              <Route path="/admin" element={<AdminRoute><AdminPage /></AdminRoute>} />
 
               {/* 默认重定向 */}
               <Route path="*" element={<Navigate to="/" replace />} />

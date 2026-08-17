@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import {
   Container,
   Box,
@@ -15,6 +15,7 @@ import { useAuthStore } from '../stores/authStore'
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { setAuth } = useAuthStore()
   
   const [formData, setFormData] = useState<LoginRequest>({
@@ -32,7 +33,12 @@ export default function LoginPage() {
     try {
       const response = await authService.login(formData)
       setAuth(response.user, response.access_token)
-      navigate('/')
+      const from = (location.state as any)?.from
+      if (from) {
+        navigate(from)
+      } else {
+        navigate(response.user.role === 'admin' ? '/admin' : '/')
+      }
     } catch (err: any) {
       setError(err.response?.data?.detail || '登录失败，请检查邮箱和密码')
     } finally {
