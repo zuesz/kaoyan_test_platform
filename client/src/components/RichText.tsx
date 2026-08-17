@@ -6,6 +6,7 @@ import 'katex/dist/katex.min.css'
 import { Box, Typography, IconButton, Tooltip, CircularProgress } from '@mui/material'
 import ImageIcon from '@mui/icons-material/Image'
 import axios from 'axios'
+import { getToken } from '../stores/authStore'
 
 // ── 富文本渲染 ──────────────────────────────────────────────
 interface RichTextProps {
@@ -79,7 +80,7 @@ interface UploadResult {
  * - token 取自 localStorage 的 'token' 或 'access_token'
  */
 async function uploadImage(file: File): Promise<UploadResult> {
-  const token = localStorage.getItem('token') || localStorage.getItem('access_token')
+  const token = getToken() || localStorage.getItem('token') || localStorage.getItem('access_token')
   const formData = new FormData()
   formData.append('file', file)
   const response = await axios.post<UploadResult>(UPLOAD_URL, formData, {
