@@ -75,7 +75,9 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
   if (user?.role !== 'admin') {
     return <Navigate to="/" replace />
   }
-  return <Layout>{children}</Layout>
+  // 后台管理使用自身重设计布局（侧边栏 + 顶栏），不再套用全局 Layout，
+  // 避免双重侧边栏并去掉全局「考研帮」header。
+  return <>{children}</>
 }
 
 function App() {
